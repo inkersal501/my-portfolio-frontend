@@ -58,3 +58,4 @@
 .drive-garage-options button[aria-pressed=true]{background:#293d1f;box-shadow:inset 3px 0 #c6f36a}
 .drive-garage .drive-garage-note{padding:5px 0 10px;border:0;color:#a5af9e;font-size:10px;line-height:1.5}
 @media(max-width:700px){.drive-garage-options{max-height:18dvh}.drive-garage-options button{min-height:50px}.drive-garage .drive-garage-note{font-size:9px}}
+.drive-page.is-garage-open > :not(.drive-canvas):not(.drive-garage){visibility:hidden}
