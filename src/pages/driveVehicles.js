@@ -12,6 +12,7 @@ export const MODEL_VEHICLES = [
   model('mitsubishi-pajero', 'Mitsubishi', 'Pajero 4WD', 'offroad', 10, 10.5, 180, 2.55),
   model('mitsubishi-evo', 'Mitsubishi', 'Lancer Evolution IX', 'sport', 14, 7, 180, 2.48, ['Body_Paint'], ['Rims_Material']),
   model('ford-mustang', 'Ford', '1965 Mustang', 'sport', 16, 7, 90, 3.15),
+  model('toyota-supra', 'Toyota', '1997 Supra', 'sport', 17, 7, 180, 3.1),
 
   model('yamaha-r1', 'Yamaha', 'YZF-R1', 'bike', 16, 6.5, 90, 1.9),
 ];
