@@ -59,3 +59,4 @@
 .drive-garage .drive-garage-note{padding:5px 0 10px;border:0;color:#a5af9e;font-size:10px;line-height:1.5}
 @media(max-width:700px){.drive-garage-options{max-height:18dvh}.drive-garage-options button{min-height:50px}.drive-garage .drive-garage-note{font-size:9px}}
 .drive-page.is-garage-open > :not(.drive-canvas):not(.drive-garage){visibility:hidden}
+.drive-credit{display:block;margin-top:12px;text-align:center;color:#bdcca9;font-size:11px}.drive-garage-done:disabled{opacity:.55}

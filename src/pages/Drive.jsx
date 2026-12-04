@@ -3,7 +3,9 @@ import * as THREE from 'three';
 import { about, experience, profile, projects, skills } from '../data/portfolio';
 import { guidanceDirection, routePoint } from './driveLogic';
 import { ZONES, MISSIONS, zoneAt, initialProgress, advanceProgress } from './driveProgress';
-import { VEHICLES, vehicleFor } from './driveVehicles';
+import DriveGarage from './DriveGarage';
+import { createVehicleDisplay } from './driveVehicleDisplay';
+import { vehicleFor } from './driveVehicles';
 
 const stops = [
   { id: 'about', label: 'ABOUT', title: 'A little about me', x: -7, z: -20, color: 0xc6f36a },
@@ -91,18 +93,28 @@ export default function Drive() {
     try { const value = JSON.parse(window.localStorage.getItem('portfolio-drive-story-v1') || '[]'); return Array.isArray(value) ? [...new Set(value.filter((item) => Number.isInteger(item) && item >= 0 && item < 6))] : []; } catch { return []; }
   });
   const [showGarage, setShowGarage] = useState(false);
-  const [garageBrand, setGarageBrand] = useState('All brands');
+  const [modelLoad, setModelLoad] = useState(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [showTutorial, setShowTutorial] = useState(() => { try { return window.localStorage.getItem('portfolio-drive-tutorial-v1') !== 'done'; } catch { return true; } });
   const [timeOfDay, setTimeOfDay] = useState(() => ['day', 'sunset', 'night', 'auto'].includes(savedSettings.timeOfDay) ? savedSettings.timeOfDay : 'night');
   const [weather, setWeather] = useState(() => ['clear', 'rain', 'fog'].includes(savedSettings.weather) ? savedSettings.weather : 'clear');
   const [photoMode, setPhotoMode] = useState(false);
   const [photoCamera, setPhotoCamera] = useState({ angle: 0, distance: 9, height: 5 });
   const [garage, setGarage] = useState(() => {
+    const defaults = { vehicle: vehicleFor().id, paint: 'factory', wheels: 'factory' };
     try {
-      const saved = JSON.parse(window.localStorage.getItem('portfolio-drive-garage-v2') || window.localStorage.getItem('portfolio-drive-garage-v1') || '{}');
-      return { vehicle: saved.version === 2 && VEHICLES.some((vehicle) => vehicle.id === saved.vehicle) ? saved.vehicle : 'xuv700', paint: ['#c6f36a', '#e9e8e4', '#789876', '#343f35'].includes(saved.paint) ? saved.paint : '#c6f36a', wheels: ['#9ba893', '#202620', '#c6f36a'].includes(saved.wheels) ? saved.wheels : '#9ba893' };
-    } catch { return { vehicle: 'xuv700', paint: '#c6f36a', wheels: '#9ba893' }; }
+      const raw = window.localStorage.getItem('portfolio-drive-garage-v3') || window.localStorage.getItem('portfolio-drive-garage-v2');
+      const saved = JSON.parse(raw);
+      if (![2, 3].includes(saved?.version)) return defaults;
+      const choice = vehicleFor(saved.vehicle);
+      return {
+        vehicle: saved.version === 2 && !choice.asset ? defaults.vehicle : choice.id,
+        paint: ['#c6f36a', '#e9e8e4', '#789876', '#343f35'].includes(saved.paint) ? saved.paint : 'factory',
+        wheels: ['#9ba893', '#202620', '#c6f36a'].includes(saved.wheels) ? saved.wheels : 'factory',
+      };
+    } catch { return defaults; }
   });
+  const modelStatus = modelLoad?.id === garage.vehicle ? modelLoad.phase : 'loading';
   const [progress, setProgress] = useState(() => {
     try {
       const saved = JSON.parse(window.localStorage.getItem('portfolio-drive-progress-v1') || window.localStorage.getItem('portfolio-drive-progress') || '{}');
@@ -120,9 +132,9 @@ export default function Drive() {
   const audioRef = useRef(null);
   const engineRef = useRef(null);
   const settingsRef = useRef({ paused, handling, quality, muted, garage, timeOfDay, weather, photoMode, photoCamera });
-  settingsRef.current = { paused: paused || showGarage || showTutorial || photoMode || showStory, handling, quality, muted, garage, timeOfDay, weather, photoMode, photoCamera, showGarage };
+  settingsRef.current = { loadAttempt, paused: modelStatus !== 'ready' || paused || showGarage || showTutorial || photoMode || showStory, handling, quality, muted, garage, timeOfDay, weather, photoMode, photoCamera, showGarage };
 
-  useEffect(() => { try { window.localStorage.setItem('portfolio-drive-garage-v2', JSON.stringify({ version: 2, ...garage })); } catch { /* Keep settings for this visit. */ } }, [garage]);
+  useEffect(() => { try { window.localStorage.setItem('portfolio-drive-garage-v3', JSON.stringify({ version: 3, ...garage })); } catch { /* Keep settings for this visit. */ } }, [garage]);
   useEffect(() => { try { window.localStorage.setItem('portfolio-drive-story-v1', JSON.stringify(storyVisited)); } catch { /* Story remains available for this visit. */ } }, [storyVisited]);
   useEffect(() => { try { window.localStorage.setItem('portfolio-drive-settings-v1', JSON.stringify({ version: 1, handling, quality, timeOfDay, weather })); } catch { /* Settings remain available for this visit. */ } }, [handling, quality, timeOfDay, weather]);
 
@@ -439,6 +451,12 @@ export default function Drive() {
     riderHelmet.position.set(0, 1.56, 0.19);
     bike.add(bikeFrame, bikeTank, bikeSeat, bikeFork, handlebars, bikeLight, riderBody, riderHelmet);
     car.add(bike);
+    const arcadeBody = new THREE.Group();
+    for (const part of [...car.children]) {
+      if (part !== headlights && part !== headlights.target) arcadeBody.add(part);
+    }
+    car.add(arcadeBody);
+    const vehicleDisplay = createVehicleDisplay(car, renderer, setModelLoad);
     const boostGlow = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.9, 8), new THREE.MeshBasicMaterial({ color: 0xc6f36a, transparent: true, opacity: 0.8 }));
     boostGlow.rotation.x = Math.PI / 2;
     boostGlow.position.set(0, 0.48, 1.48);
@@ -1063,14 +1081,17 @@ export default function Drive() {
       const delta = Math.min((now - previous) / 1000 || 0, 0.04);
       previous = now;
       const chosenGarage = settingsRef.current.garage;
-      const garageKey = `${chosenGarage.vehicle}:${chosenGarage.paint}:${chosenGarage.wheels}`;
+      const garageKey = `${chosenGarage.vehicle}:${chosenGarage.paint}:${chosenGarage.wheels}:${settingsRef.current.loadAttempt}`;
       if (garageKey !== appliedGarage) {
         appliedGarage = garageKey;
-        body.material.color.set(chosenGarage.paint);
-        hood.material.color.set(chosenGarage.paint);
-        hubMaterial.color.set(chosenGarage.wheels);
         const vehicle = vehicleFor(chosenGarage.vehicle);
-        const xuv = chosenGarage.vehicle === 'xuv700';
+        arcadeBody.visible = false;
+        vehicleDisplay.select(vehicle, chosenGarage, settingsRef.current.loadAttempt);
+        const paint = chosenGarage.paint === 'factory' ? '#c6f36a' : chosenGarage.paint;
+        body.material.color.set(paint);
+        hood.material.color.set(paint);
+        hubMaterial.color.set(chosenGarage.wheels === 'factory' ? '#9ba893' : chosenGarage.wheels);
+        const xuv = false;
         const trail = vehicle.type === 'offroad';
         const suv = ['suv', 'offroad', 'compact'].includes(vehicle.type);
         const supercar = vehicle.type === 'supercar';
@@ -1504,6 +1525,7 @@ export default function Drive() {
       canvas.removeEventListener('pointerup', pointerup);
       canvas.removeEventListener('pointercancel', pointerup);
       timers.forEach((timer) => window.clearTimeout(timer));
+      vehicleDisplay.dispose();
       scene.traverse((object) => {
         object.geometry?.dispose();
         if (Array.isArray(object.material)) object.material.forEach((material) => { material.map?.dispose(); material.dispose(); });
@@ -1556,7 +1578,11 @@ export default function Drive() {
     {showStory && <section className="drive-world-panel drive-story" aria-label="Developer journey"><button className="drive-panel-close" onClick={() => setShowStory(false)} aria-label="Close developer journey">×</button><small>DEVELOPER JOURNEY · {Math.round(storyVisited.length / storyPages.length * 100)}% EXPLORED</small><h2>{storyPages[storyStep].title}</h2><p>{storyPages[storyStep].text}</p>{storyStep === 3 && projects.map((project) => <p key={project.id}><a href={project.link} target="_blank" rel="noreferrer"><strong>{project.title} ↗</strong></a><span>{project.tech}</span></p>)}{storyStep === 4 && experience.map((item) => <p key={item.id}><strong>{item.role} · {item.company}</strong><span>{item.duration}</span></p>)}{storyStep === 5 && <p><a href={`mailto:${profile.email}`}>{profile.email} ↗</a><br/><a href={profile.github} target="_blank" rel="noreferrer">GitHub ↗</a><br/><a href={profile.linkedin} target="_blank" rel="noreferrer">LinkedIn ↗</a></p>}<div className="drive-story-actions"><button disabled={storyStep === 0} onClick={() => openStoryStep(storyStep - 1)}>PREVIOUS</button><span>{storyStep + 1} / {storyPages.length}</span><button disabled={storyStep === storyPages.length - 1} onClick={() => openStoryStep(storyStep + 1)}>NEXT</button></div></section>}
     {photoMode && <section className="drive-photo-panel" aria-label="Photo mode controls"><strong>PHOTO MODE</strong><label>ANGLE <input type="range" min={-3.14} max={3.14} step={0.05} value={photoCamera.angle} onChange={(event) => setPhotoCamera((value) => ({ ...value, angle: Number(event.target.value) }))} /></label><label>DISTANCE <input type="range" min={4} max={20} step={0.5} value={photoCamera.distance} onChange={(event) => setPhotoCamera((value) => ({ ...value, distance: Number(event.target.value) }))} /></label><label>HEIGHT <input type="range" min={1.5} max={14} step={0.5} value={photoCamera.height} onChange={(event) => setPhotoCamera((value) => ({ ...value, height: Number(event.target.value) }))} /></label><div><button onClick={() => window.dispatchEvent(new Event('drive-photo'))}>SAVE IMAGE</button><button onClick={() => setPhotoCamera({ angle: 0, distance: 9, height: 5 })}>RESET CAMERA</button><button onClick={() => setPhotoMode(false)}>BACK TO DRIVE</button></div></section>}
     {showMissions && <section className="drive-world-panel drive-missions" aria-label="Missions"><button className="drive-panel-close" onClick={() => setShowMissions(false)} aria-label="Close missions">×</button><small>EXPLORER LEVEL {Math.floor(progress.xp / 150) + 1} · {progress.xp} XP</small><h2>Your missions</h2>{MISSIONS.map((mission) => { const count = ['route', 'speed', 'drift'].includes(mission.id) ? Number(progress[mission.id]) : progress[mission.id].length; const complete = progress.completed.includes(mission.id); return <p key={mission.id}><strong>{complete ? '✓ ' : ''}{mission.label}</strong><span>{Math.min(count, mission.target)} / {mission.target} · {complete ? 'COMPLETE' : `+${mission.reward} XP`}</span></p>; })}<small>Progress is saved in this browser.</small><button className="drive-reset-progress" onClick={() => { if (!window.confirm("Reset mission progress and XP? Your crystal run best will be kept.")) return; const fresh = initialProgress(); progressRef.current = fresh; setProgress(fresh); window.dispatchEvent(new Event("drive-reset-progress")); try { window.localStorage.setItem("portfolio-drive-progress-v1", JSON.stringify(fresh)); } catch { /* Continue without persistence. */ } }}>RESET MISSION PROGRESS</button></section>}
-    {showGarage && <section className="drive-world-panel drive-garage" aria-label="Garage"><button className="drive-panel-close" onClick={() => setShowGarage(false)} aria-label="Close garage">×</button><small>YOUR GARAGE · GAME PAUSED</small><h2>Choose your ride</h2><label>BRAND <select value={garageBrand} onChange={(event) => setGarageBrand(event.target.value)}><option>All brands</option>{[...new Set(VEHICLES.map((vehicle) => vehicle.brand))].map((brand) => <option key={brand}>{brand}</option>)}</select></label><div className="drive-garage-options">{VEHICLES.filter((vehicle) => garageBrand === 'All brands' || vehicle.brand === garageBrand).map((vehicle) => <button key={vehicle.id} aria-pressed={garage.vehicle === vehicle.id} onClick={() => setGarage((value) => ({ ...value, vehicle: vehicle.id }))}>{vehicle.name}<small>{vehicle.brand} &middot; {vehicle.type === 'adventure' ? 'Adventure bike' : vehicle.type === 'bike' ? 'Motorcycle' : vehicle.type === 'offroad' ? 'Off-road' : vehicle.type}</small></button>)}</div><p className="drive-garage-note">Stylized, unofficial vehicle inspirations. Select a ride to preview it.</p><label>PAINT <select value={garage.paint} onChange={(event) => setGarage((value) => ({ ...value, paint: event.target.value }))}><option value="#c6f36a">Lime</option><option value="#e9e8e4">Ivory</option><option value="#789876">Sage</option><option value="#343f35">Graphite</option></select></label><label>WHEELS <select value={garage.wheels} onChange={(event) => setGarage((value) => ({ ...value, wheels: event.target.value }))}><option value="#9ba893">Silver</option><option value="#202620">Black</option><option value="#c6f36a">Lime</option></select></label><button className="drive-garage-done" onClick={() => setShowGarage(false)}>BACK TO DRIVING</button></section>}
+    {showGarage && <DriveGarage garage={garage} setGarage={setGarage} status={modelStatus}
+      retry={() => setLoadAttempt((value) => value + 1)} close={() => setShowGarage(false)} />}
+    {!showGarage && !showTutorial && !webglError && modelStatus !== 'ready' &&
+      <div className="drive-toast" role="status">{modelStatus === 'loading' ? 'Loading your vehicle...' :
+        <button onClick={() => setShowGarage(true)}>Vehicle could not load. Open garage</button>}</div>}
     {showAchievements && <section className="drive-achievements" aria-label="Achievements"><button onClick={() => setShowAchievements(false)} aria-label="Close achievements">×</button><h2>Milestones</h2><p>{collected >= 1 ? '✓' : '○'} First crystal <small>Collect a crystal</small></p><p>{collected >= 10 ? '✓' : '○'} Crystal hunter <small>Collect 10 crystals this visit</small></p><p>{unlocked >= stops.length ? '✓' : '○'} Explorer <small>Visit all {stops.length} destinations</small></p><p>{challenge.best >= 5 ? '✓' : '○'} Fast collector <small>Collect 5 crystals in one run</small></p><p>{stuntBest >= 2 ? '✓' : '○'} Air time <small>Best jump: {stuntBest.toFixed(1)} m</small></p><small>Run and jump bests are saved in this browser. Visit achievements reset when the page reloads.</small></section>}
     <div className="drive-settings"><label>HANDLING <select value={handling} onChange={(event) => setHandling(event.target.value)}><option value="arcade">Arcade</option><option value="relaxed">Relaxed</option></select></label><label>QUALITY <select value={quality} onChange={(event) => { setQuality(event.target.value); requestAnimationFrame(() => window.dispatchEvent(new Event('drive-quality-change'))); }}><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label><label>TIME <select value={timeOfDay} onChange={(event) => setTimeOfDay(event.target.value)}><option value="day">Day</option><option value="sunset">Sunset</option><option value="night">Night</option><option value="auto">Cycle</option></select></label><label>WEATHER <select value={weather} onChange={(event) => setWeather(event.target.value)}><option value="clear">Clear</option><option value="rain">Rain</option><option value="fog">Fog</option></select></label><button onClick={() => setPaused((value) => !value)}>{paused ? 'RESUME' : 'PAUSE'}</button><button onClick={() => window.dispatchEvent(new CustomEvent('drive-reset'))}>RESET CAR</button><button onClick={() => setShowTutorial(true)}>CONTROLS</button><button onClick={toggleSound}>{muted ? 'ENABLE SOUND' : 'MUTE SOUND'}</button></div>
     {toast && <div className="drive-toast" role="status">{toast}</div>}

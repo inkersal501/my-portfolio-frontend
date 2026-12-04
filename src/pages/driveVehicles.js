@@ -1,31 +1,20 @@
-﻿// These are stylized, unofficial interpretations, not licensed vehicle models.
-export const VEHICLES = [
-  { id: 'xuv700', brand: 'Mahindra', name: 'XUV700-inspired', type: 'suv', speed: 10, offroad: 9 },
-  { id: 'mahindra-thar', brand: 'Mahindra', name: 'Thar-inspired', type: 'offroad', speed: 9.8, offroad: 10.5 },
-  { id: 'tata-nexon', brand: 'Tata', name: 'Nexon-inspired', type: 'compact', speed: 10.5, offroad: 8.5 },
-  { id: 'tata-harrier', brand: 'Tata', name: 'Harrier-inspired', type: 'suv', speed: 10.2, offroad: 9 },
-  { id: 'hyundai-creta', brand: 'Hyundai', name: 'Creta-inspired', type: 'compact', speed: 10.8, offroad: 8 },
-  { id: 'hyundai-verna', brand: 'Hyundai', name: 'Verna-inspired', type: 'sedan', speed: 12.5, offroad: 7 },
-  { id: 'renault-kwid', brand: 'Renault', name: 'Kwid-inspired', type: 'hatch', speed: 10, offroad: 7.5 },
-  { id: 'renault-duster', brand: 'Renault', name: 'Duster-inspired', type: 'offroad', speed: 10.2, offroad: 10 },
-  { id: 'skoda-slavia', brand: 'Skoda', name: 'Slavia-inspired', type: 'sedan', speed: 12.5, offroad: 7 },
-  { id: 'skoda-kushaq', brand: 'Skoda', name: 'Kushaq-inspired', type: 'compact', speed: 11, offroad: 8 },
-  { id: 'vw-polo', brand: 'Volkswagen', name: 'Polo-inspired', type: 'hatch', speed: 11.5, offroad: 7 },
-  { id: 'vw-virtus', brand: 'Volkswagen', name: 'Virtus-inspired', type: 'sedan', speed: 12.5, offroad: 7 },
-  { id: 'mitsubishi-pajero', brand: 'Mitsubishi', name: 'Pajero-inspired', type: 'offroad', speed: 10, offroad: 10.5 },
-  { id: 'mitsubishi-evo', brand: 'Mitsubishi', name: 'Lancer Evolution-inspired', type: 'sport', speed: 14, offroad: 7 },
-  { id: 'ford-endeavour', brand: 'Ford', name: 'Endeavour-inspired', type: 'offroad', speed: 10.5, offroad: 10.5 },
-  { id: 'ford-mustang', brand: 'Ford', name: 'Mustang-inspired', type: 'sport', speed: 16, offroad: 7 },
-  { id: 'range-rover-sport', brand: 'Range Rover', name: 'Sport-inspired', type: 'suv', speed: 11.5, offroad: 9.5 },
-  { id: 'range-rover-evoque', brand: 'Range Rover', name: 'Evoque-inspired', type: 'compact', speed: 11.5, offroad: 8.5 },
-  { id: 'royal-enfield-classic', brand: 'Royal Enfield', name: 'Classic-inspired', type: 'bike', speed: 11, offroad: 8 },
-  { id: 'royal-enfield-himalayan', brand: 'Royal Enfield', name: 'Himalayan-inspired', type: 'adventure', speed: 11.5, offroad: 10 },
-  { id: 'ktm-duke', brand: 'KTM', name: 'Duke-inspired', type: 'bike', speed: 14, offroad: 7 },
-  { id: 'yamaha-r15', brand: 'Yamaha', name: 'R15-inspired', type: 'bike', speed: 15, offroad: 6.5 },
-  { id: 'sport', brand: 'Originals', name: 'Sport', type: 'sport', speed: 12, offroad: 7 },
-  { id: 'suv', brand: 'Originals', name: 'SUV', type: 'suv', speed: 9.84, offroad: 9 },
-  { id: 'trail', brand: 'Originals', name: 'Trail SUV', type: 'offroad', speed: 9.84, offroad: 10.5 },
-  { id: 'supercar', brand: 'Originals', name: 'Supercar', type: 'supercar', speed: 40, offroad: 7 },
-];
+﻿// Orient every imported model with its nose along the driving world's negative Z axis.
+function model(id, brand, name, type, speed, offroad, heading, length, paint = [], wheels = []) {
+  const asset = { url: '/vehicles/' + id + '.glb', yaw: heading * Math.PI / 180, length, paint, wheels };
+  return { id, brand, name, type, speed, offroad, asset };
+}
 
-export const vehicleFor = (id) => VEHICLES.find((vehicle) => vehicle.id === id) || VEHICLES[0];
+export const MODEL_VEHICLES = [
+  model('tata-nano', 'Tata', 'Nano', 'hatch', 10, 7, -90, 1.9, ['carpaint']),
+  model('mahindra-jeep', 'Mahindra', 'Jeep', 'offroad', 10.2, 10.5, -90, 2.25),
+
+  model('vw-polo', 'Volkswagen', 'Polo', 'hatch', 11.5, 7, 180, 2.25, ['carColor'], ['rims']),
+  model('mitsubishi-pajero', 'Mitsubishi', 'Pajero 4WD', 'offroad', 10, 10.5, 180, 2.55),
+  model('mitsubishi-evo', 'Mitsubishi', 'Lancer Evolution IX', 'sport', 14, 7, 180, 2.48, ['Body_Paint'], ['Rims_Material']),
+  model('ford-mustang', 'Ford', '1965 Mustang', 'sport', 16, 7, 90, 3.15),
+
+  model('yamaha-r1', 'Yamaha', 'YZF-R1', 'bike', 16, 6.5, 90, 1.9),
+];
+const byId = new Map(MODEL_VEHICLES.map((item) => [item.id, item]));
+export const vehicleFor = (id) => byId.get(id) || MODEL_VEHICLES[0];
+
