@@ -1,5 +1,7 @@
 /* eslint-disable react/prop-types */
-// Small looping illustrations, one per featured project. Motion lives in home-motion.css.
+import '../styles/project-scenes.css';
+
+// Small looping illustrations, one per featured project.
 const scenes = {
   chat: <>
     <g className="chat-line c1"><rect x="70" y="42" width="150" height="38" rx="19" /><path d="M92 61h84" /></g>

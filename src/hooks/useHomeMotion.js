@@ -6,7 +6,6 @@ const clamp = (value) => Math.min(1, Math.max(0, value));
 //   .reveal          fades in once, when it enters the screen
 //   [data-scrub]     receives --p (0 to 1) as it travels up the screen
 //   [data-count]     counts up to its number once
-//   [data-tilt]      tilts toward a mouse pointer
 //   [data-magnetic]  drifts slightly toward a mouse pointer
 export function useHomeMotion(onSection) {
   useEffect(() => {
@@ -39,12 +38,6 @@ export function useHomeMotion(onSection) {
     }), { threshold: 0.16 });
     document.querySelectorAll('.reveal, [data-count]').forEach((element) => observer.observe(element));
 
-    // Decorative loops only run while their section is on screen.
-    const loopObserver = new IntersectionObserver((entries) => entries.forEach((entry) => {
-      entry.target.classList.toggle('is-playing', entry.isIntersecting);
-    }));
-    document.querySelectorAll('[data-loop]').forEach((element) => loopObserver.observe(element));
-
     const scrubbed = [...document.querySelectorAll('[data-scrub]')];
     const sections = [...document.querySelectorAll('section[id]')];
     let frame;
@@ -68,13 +61,7 @@ export function useHomeMotion(onSection) {
     update();
 
     if (finePointer && !reduced) {
-      listen(window, 'pointermove', (event) => {
-        root.style.setProperty('--pointer-x', String((event.clientX / window.innerWidth - 0.5) * 2));
-        root.style.setProperty('--pointer-y', String((event.clientY / window.innerHeight - 0.5) * 2));
-        root.style.setProperty('--cursor-x', `${event.clientX}px`);
-        root.style.setProperty('--cursor-y', `${event.clientY}px`);
-      }, { passive: true });
-      document.querySelectorAll('[data-tilt], [data-magnetic]').forEach((element) => {
+      document.querySelectorAll('[data-magnetic]').forEach((element) => {
         listen(element, 'pointermove', (event) => {
           const box = element.getBoundingClientRect();
           element.style.setProperty('--tx', String((event.clientX - box.left) / box.width - 0.5));
@@ -90,7 +77,6 @@ export function useHomeMotion(onSection) {
     return () => {
       cleanups.forEach((cleanup) => cleanup());
       observer.disconnect();
-      loopObserver.disconnect();
       cancelAnimationFrame(frame);
       countFrames.forEach((id) => cancelAnimationFrame(id));
     };
