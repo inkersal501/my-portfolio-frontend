@@ -1,0 +1,111 @@
+/* HUD layer for the driving world. Layout basics stay in App.css. */
+/* Holding a button on a phone must never select text. With a mouse, panel text stays copyable. */
+.drive-page,.drive-page *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.drive-touch button{touch-action:none}
+@media(hover:hover) and (pointer:fine){:is(.drive-card,.drive-story) :is(p,p *){-webkit-user-select:text;user-select:text}}
+.drive-page:after{content:'';position:absolute;inset:0;z-index:1;pointer-events:none;background:radial-gradient(ellipse at 50% 46%,transparent 58%,#04080a8c 100%)}
+.drive-rush{position:absolute;inset:0;z-index:1;pointer-events:none;opacity:0;transition:opacity .6s;box-shadow:inset 0 0 140px 10px #c6f36a40}
+.drive-rush.is-active{opacity:1}
+
+.drive-speed{width:132px;height:132px;right:30px;bottom:30px;padding:0;display:grid;place-items:center;border:0;border-radius:50%;background:#0b1210c7;box-shadow:0 14px 40px #0007;backdrop-filter:blur(10px)}
+.drive-speed svg{position:absolute;inset:5px;overflow:visible}
+.drive-speed path{fill:none;stroke-width:6;stroke-linecap:round}
+.dial-track{stroke:#ffffff1f}
+.dial-value{stroke:#c6f36a;stroke-dasharray:100 200;filter:drop-shadow(0 0 6px #c6f36a99)}
+.drive-speed>div{display:grid;justify-items:center;gap:3px}
+.drive-speed strong{font:600 38px/1 Manrope,sans-serif;letter-spacing:-.05em;color:#f3f8e8;font-variant-numeric:tabular-nums}
+.drive-speed span{font-size:10px}
+.drive-speed .drive-transmission{position:absolute;bottom:8px;display:block;border:0;padding:0;font-size:12px;color:#c6f36a}
+
+.drive-toast{border:0;border-radius:999px;padding:13px 22px;font-size:12px;background:#c6f36a;color:#17200f;box-shadow:0 12px 40px #c6f36a40;animation:toast-pop .55s cubic-bezier(.16,1,.3,1)}
+.drive-toast button{color:inherit;font:inherit;background:none;border:0;text-decoration:underline;cursor:pointer}
+@keyframes toast-pop{from{opacity:0;transform:translate(-50%,-22px) scale(.86)}to{opacity:1;transform:translate(-50%,0) scale(1)}}
+.drive-interact{border-radius:999px;padding:15px 24px;font-size:12px;box-shadow:0 0 0 0 #c6f36a80;animation:interact-pulse 1.8s ease-out infinite}
+@keyframes interact-pulse{to{box-shadow:0 0 0 18px #c6f36a00}}
+
+.drive-world-panel{border-radius:18px;background:#0c1311e8;border-color:#c6f36a40;backdrop-filter:blur(18px);animation:panel-in .5s cubic-bezier(.16,1,.3,1)}
+.drive-garage{animation-name:garage-in}
+@keyframes panel-in{from{opacity:0;transform:translate(-50%,-46%) scale(.95)}to{opacity:1;transform:translate(-50%,-50%) scale(1)}}
+@keyframes garage-in{from{opacity:0;translate:-30px 0}to{opacity:1;translate:0 0}}
+.drive-tutorial{left:max(32px,6vw);transform:translateY(-50%);animation-name:garage-in;width:min(400px,calc(100% - 32px))}
+.drive-tutorial h2{font-size:38px;line-height:1.05}.drive-tutorial p{font-size:14px;line-height:1.6;color:#c9d2c1}
+.drive-world-panel .drive-garage-done{background:#c6f36a;color:#17200f;border-color:#c6f36a;border-radius:10px;padding:15px;font-size:12px;font-weight:600;transition:transform .25s,box-shadow .25s}
+.drive-world-panel .drive-garage-done:hover:not(:disabled){color:#17200f;transform:translateY(-2px);box-shadow:0 12px 30px #c6f36a45}
+.drive-garage-options button{border-radius:10px;transition:transform .2s,border-color .2s,background .2s}.drive-garage-options button:hover{transform:translateX(4px)}
+
+.is-menu-open :is(.drive-world-menu,.drive-settings,.drive-destinations,.drive-challenge:not(.is-running),.drive-route:not(.is-running)){animation:menu-in .45s cubic-bezier(.16,1,.3,1) both}
+.is-menu-open .drive-route{animation-delay:.05s}.is-menu-open .drive-world-menu{animation-delay:.1s}.is-menu-open .drive-settings{animation-delay:.08s}
+@keyframes menu-in{from{opacity:0;translate:0 14px}to{opacity:1;translate:0 0}}
+.is-menu-open .drive-destinations{right:190px}
+.is-menu-open .drive-controls{bottom:84px;text-shadow:0 1px 8px #000c;color:#e3e8da}
+:is(.drive-challenge,.drive-route)>span{text-shadow:0 1px 8px #000c;color:#e3e8da}
+.drive-back{text-shadow:0 1px 12px #000a}.drive-back small{color:#e3e8da}
+.drive-live{animation:live-blink 2s ease-in-out infinite}@keyframes live-blink{50%{opacity:.35}}
+
+@media(max-width:700px){
+  .drive-speed{width:92px;height:92px;left:14px;bottom:182px}
+  .drive-speed strong{font-size:26px}.drive-speed span{font-size:8px}.drive-speed .drive-transmission{font-size:10px;bottom:4px}.drive-speed>div span,.drive-speed .drive-transmission{display:block}
+  .is-menu-open .drive-destinations{right:auto}
+  .drive-touch{bottom:70px}
+  .drive-touch button,.drive-touch button:nth-child(2),.drive-touch button:last-child{height:48px;border-radius:14px;transition:transform .12s,background .12s}
+  .drive-toast{font-size:10px;padding:11px 16px}
+  .drive-tutorial{left:16px;right:16px;top:auto;bottom:16px;transform:none;width:auto;max-height:52dvh}
+  .drive-tutorial h2{font-size:28px;margin:8px 0 10px}.drive-tutorial p{font-size:13px;padding:8px 0}
+}
+@media(prefers-reduced-motion:reduce){.drive-page *,.drive-rush{animation:none!important;transition:none!important}}
+
+/* Touch driving: every touch screen gets a pad, upright or sideways. */
+.drive-secondary{width:100%;margin-top:8px}
+.drive-world-panel .drive-secondary{background:none;border-color:#ffffff24;border-radius:10px;padding:13px;font-size:11px}
+.drive-tilt-toggle{position:absolute;z-index:4;top:108px;right:14px;display:flex;align-items:center;gap:9px;min-height:40px;padding:0 16px;border:1px solid #c6f36a80;border-radius:999px;background:#0c1311d9;color:#c6f36a;font:600 11px 'DM Mono',monospace;letter-spacing:.8px;backdrop-filter:blur(10px)}
+.drive-tilt-toggle i{width:9px;height:16px;border:1.5px solid;border-radius:3px;animation:phone-tilt 2.2s ease-in-out infinite}
+.drive-tilt-toggle[aria-pressed=true]{background:#c6f36a;color:#17200f}
+@keyframes phone-tilt{0%,100%{rotate:-24deg}50%{rotate:24deg}}
+.drive-steer{--steer:0;position:absolute;z-index:4;left:50%;bottom:124px;transform:translateX(-50%);display:grid;justify-items:center;gap:8px;width:150px;min-height:48px;align-content:center;padding:0;border:0;background:none;color:#e3e8da;font:10px 'DM Mono',monospace;letter-spacing:.8px;text-shadow:0 1px 8px #000c}
+.drive-steer span{position:relative;width:100%;height:8px;border-radius:9px;background:linear-gradient(90deg,transparent calc(50% - 1px),#fff calc(50% - 1px) calc(50% + 1px),transparent calc(50% + 1px)),#0c1311cc;box-shadow:0 0 0 1px #ffffff26}
+.drive-steer i{position:absolute;top:-5px;left:50%;width:18px;height:18px;margin-left:-9px;border-radius:50%;background:#c6f36a;box-shadow:0 0 16px #c6f36a;transform:translateX(calc(var(--steer)*66px))}
+.is-menu-open :is(.drive-steer,.drive-tilt-toggle){display:none}
+.drive-page:has(.drive-tutorial) :is(.drive-steer,.drive-tilt-toggle,.drive-touch,.drive-speed){visibility:hidden}
+
+@media(pointer:coarse){
+  .drive-page .drive-touch{position:absolute;z-index:4;display:grid;align-items:stretch;justify-content:stretch;left:14px;right:14px;pointer-events:none}
+  .drive-page .drive-touch button{pointer-events:auto;position:static;width:auto;min-width:0;border:1px solid #d6eda455;border-radius:16px;background:#0c1311c9;color:#edf4e2;font:600 10px 'DM Mono',monospace;backdrop-filter:blur(8px)}
+  .drive-page .drive-touch button:active{background:#c6f36a;color:#161a12}
+  .drive-page .drive-touch [data-pad=go]{background:#c6f36aef;color:#19200f}
+  .drive-page .drive-touch [data-pad=left]{grid-area:left}.drive-page .drive-touch [data-pad=right]{grid-area:right}.drive-page .drive-touch [data-pad=go]{grid-area:go}.drive-page .drive-touch [data-pad=back]{grid-area:back}.drive-page .drive-touch [data-pad=brake]{grid-area:brake}.drive-page .drive-touch [data-pad=boost]{grid-area:boost}.drive-page .drive-touch [data-pad=jump]{grid-area:jump}
+  .drive-page .drive-touch{bottom:64px;gap:8px;grid-template:"back . . boost jump" 52px "left right . brake go" 64px/62px 62px 1fr 62px 62px}
+  .drive-page .drive-touch button{height:auto}
+  .is-auto .drive-touch [data-pad=go],.is-tilt .drive-touch :is([data-pad=left],[data-pad=right]){display:none}
+  .drive-page.is-auto .drive-touch{grid-template:"back . . . jump" 52px "left right . brake boost" 64px/62px 62px 1fr 62px 62px}
+  .drive-page.is-tilt .drive-touch{bottom:22px;gap:10px 0;grid-template:"back . jump" 50px "brake . boost" 96px/96px 1fr 96px}
+  .drive-page.is-tilt:not(.is-auto) .drive-touch{grid-template:"back . jump" 50px "brake . go" 96px "boost . go" 50px/96px 1fr 96px}
+  .drive-page.is-tilt .drive-touch :is([data-pad=brake],[data-pad=boost],[data-pad=go]){border-radius:28px;font-size:13px}
+  .drive-page.is-tilt .drive-touch [data-pad=boost]{border-color:#c6f36a;color:#c6f36a}
+  .drive-page.is-tilt .drive-touch [data-pad=boost]:active{color:#161a12}
+  .is-tilt .drive-speed{left:50%;right:auto;bottom:22px;margin-left:-46px;width:92px;height:92px}
+  .is-tilt .drive-speed strong{font-size:26px}.is-tilt .drive-speed span{font-size:8px}
+  .is-tilt.is-menu-open :is(.drive-speed,.drive-touch){display:none}
+  .is-tilt .drive-interact{bottom:200px}
+}
+@media(pointer:coarse) and (max-width:700px){
+  .drive-page:not(.is-tilt) .drive-speed{bottom:200px}
+  .is-menu-open .drive-settings{top:auto;bottom:64px;right:14px;max-width:none;width:176px;max-height:calc(100dvh - 310px);overflow-y:auto}
+  .drive-settings :is(label,button){display:flex;align-items:center;justify-content:space-between;min-height:38px;padding:0 10px;font-size:10px;flex:none}
+  .drive-settings button{justify-content:center}.drive-settings select{min-height:30px;font-size:11px}
+  .is-menu-open :is(.drive-speed,.drive-touch){display:none}
+}
+/* Sideways phones */
+@media(pointer:coarse) and (max-height:500px){
+  .drive-page .drive-touch{bottom:18px;left:22px;right:22px}
+  .drive-page .drive-speed{left:50%;right:auto;bottom:16px;margin-left:-46px;width:92px;height:92px}
+  .drive-page .drive-speed strong{font-size:26px}.drive-page .drive-speed span{font-size:8px}
+  .is-tilt .drive-speed{margin-left:-136px}.drive-steer{left:calc(50% + 50px);bottom:38px}.drive-tilt-toggle{top:74px;right:28px}
+  .drive-tutorial{top:12px;bottom:auto;left:22px;right:auto;width:400px;max-height:calc(100dvh - 24px);transform:none;padding:16px 20px}
+  .drive-tutorial h2{font-size:24px;margin:6px 0 8px}.drive-tutorial p{font-size:12px;padding:7px 0}
+  .drive-world-panel .drive-tutorial .drive-garage-done,.drive-tutorial button{padding:11px;margin-top:6px}
+  .drive-settings{max-height:calc(100dvh - 84px);overflow-y:auto}
+  .is-menu-open :is(.drive-speed,.drive-touch,.drive-controls){display:none}
+  .is-menu-open .drive-destinations{right:auto;left:32px;bottom:16px}
+  .drive-card{top:12px;bottom:12px;right:16px;transform:none;animation:none;width:min(360px,48vw);max-height:none;padding:18px}
+  .drive-toast{top:14px;max-width:420px}.drive-interact{bottom:150px}
+}

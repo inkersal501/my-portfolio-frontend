@@ -60,3 +60,9 @@
 @media(max-width:700px){.drive-garage-options{max-height:18dvh}.drive-garage-options button{min-height:50px}.drive-garage .drive-garage-note{font-size:9px}}
 .drive-page.is-garage-open > :not(.drive-canvas):not(.drive-garage){visibility:hidden}
 .drive-credit{display:block;margin-top:12px;text-align:center;color:#bdcca9;font-size:11px}.drive-garage-done:disabled{opacity:.55}
+
+/* Loading road shown while the 3D world downloads. */
+.drive-loading{gap:26px;justify-items:center}
+.drive-loading i{width:200px;height:120px;clip-path:polygon(44% 0,56% 0,100% 100%,0 100%);background:repeating-linear-gradient(#c6f36a 0 18px,transparent 18px 40px) 50% 0/8px 200% no-repeat,#252b22;animation:loading-road .7s linear infinite}
+@keyframes loading-road{from{background-position:50% 0,0 0}to{background-position:50% 40px,0 0}}
+@media(prefers-reduced-motion:reduce){.drive-loading i{animation:none}}

@@ -9,7 +9,7 @@ function App() {
   const isDriveRoute = window.location.pathname === '/drive' || window.location.pathname === '/drive/';
   return (
     <>
-      {isDriveRoute ? <Suspense fallback={<div className="drive-loading">BUILDING THE WORLD...</div>}><Drive /></Suspense> : <Home />}
+      {isDriveRoute ? <Suspense fallback={<div className="drive-loading" role="status"><i aria-hidden="true" /><span>BUILDING THE WORLD</span></div>}><Drive /></Suspense> : <Home />}
       <Analytics />
     </>
   )

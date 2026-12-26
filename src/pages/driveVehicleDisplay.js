@@ -77,6 +77,7 @@ export function createVehicleDisplay(car, renderer, onStatus) {
       const materials = new Set();
       model.traverse((part) => {
         part.layers.enable(1);
+        part.castShadow = true;
         for (const mat of [].concat(part.material || [])) materials.add(mat);
       });
       for (const material of materials) {

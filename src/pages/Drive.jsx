@@ -6,6 +6,9 @@ import { ZONES, MISSIONS, zoneAt, initialProgress, advanceProgress } from './dri
 import DriveGarage from './DriveGarage';
 import { createVehicleDisplay } from './driveVehicleDisplay';
 import { vehicleFor } from './driveVehicles';
+import { createDriveVisuals } from './driveVisuals';
+import { createTiltSensor } from './driveTilt';
+import '../styles/drive-visuals.css';
 
 const stops = [
   { id: 'about', label: 'ABOUT', title: 'A little about me', x: -7, z: -20, color: 0xc6f36a },
@@ -15,7 +18,7 @@ const stops = [
   { id: 'contact', label: 'CONTACT', title: 'Let’s make something', x: -8, z: -270, color: 0xc6f36a },
 ];
 
-function makeTextTexture(text, color = '#f0f1e9') {
+function makeTextTexture(text, color = '#dfe5d3') {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 128;
@@ -27,6 +30,7 @@ function makeTextTexture(text, color = '#f0f1e9') {
   context.fillText(text, 256, 78);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
   return texture;
 }
 
@@ -81,7 +85,7 @@ export default function Drive() {
   const [speedZoneMessage, setSpeedZoneMessage] = useState('');
   const [paused, setPaused] = useState(false);
   const [handling, setHandling] = useState(() => ['arcade', 'relaxed'].includes(savedSettings.handling) ? savedSettings.handling : 'arcade');
-  const [quality, setQuality] = useState(() => ['high', 'medium', 'low'].includes(savedSettings.quality) ? savedSettings.quality : 'high');
+  const [quality, setQuality] = useState(() => ['high', 'medium', 'low'].includes(savedSettings.quality) ? savedSettings.quality : window.matchMedia('(pointer: coarse)').matches ? 'medium' : 'high');
   const [muted, setMuted] = useState(true);
   const [webglError, setWebglError] = useState(false);
   const [zoneName, setZoneName] = useState('City Center');
@@ -99,6 +103,13 @@ export default function Drive() {
   const [timeOfDay, setTimeOfDay] = useState(() => ['day', 'sunset', 'night', 'auto'].includes(savedSettings.timeOfDay) ? savedSettings.timeOfDay : 'night');
   const [weather, setWeather] = useState(() => ['clear', 'rain', 'fog'].includes(savedSettings.weather) ? savedSettings.weather : 'clear');
   const [photoMode, setPhotoMode] = useState(false);
+  const [touchDevice] = useState(() => window.matchMedia('(pointer: coarse)').matches);
+  const [autoDrive, setAutoDrive] = useState(savedSettings.autoDrive === true);
+  const [tilt, setTilt] = useState(false);
+  const [wantsTilt, setWantsTilt] = useState(savedSettings.tilt === true);
+  const [sensitivity, setSensitivity] = useState(() => ['soft', 'normal', 'sharp'].includes(savedSettings.sensitivity) ? savedSettings.sensitivity : 'normal');
+  const [tiltSensor] = useState(createTiltSensor);
+  const steerRef = useRef(null);
   const [photoCamera, setPhotoCamera] = useState({ angle: 0, distance: 9, height: 5 });
   const [garage, setGarage] = useState(() => {
     const defaults = { vehicle: vehicleFor().id, paint: 'factory', wheels: 'factory' };
@@ -129,14 +140,56 @@ export default function Drive() {
     } catch { return initialProgress(); }
   });
   const progressRef = useRef(progress);
+  const touchPadRef = useRef(null);
+  // Holding a driving button must not start the phone's long-press text selection or menu.
+  // React's touch listeners are passive, so these are attached directly.
+  useEffect(() => {
+    const pad = touchPadRef.current;
+    if (!pad) return undefined;
+    const block = (event) => { if (event.cancelable) event.preventDefault(); };
+    pad.addEventListener('touchstart', block, { passive: false });
+    pad.addEventListener('contextmenu', block);
+    return () => {
+      pad.removeEventListener('touchstart', block);
+      pad.removeEventListener('contextmenu', block);
+    };
+  }, []);
+  const showTutorialRef = useRef(showTutorial);
+  showTutorialRef.current = showTutorial;
   const audioRef = useRef(null);
   const engineRef = useRef(null);
   const settingsRef = useRef({ paused, handling, quality, muted, garage, timeOfDay, weather, photoMode, photoCamera });
-  settingsRef.current = { loadAttempt, paused: modelStatus !== 'ready' || paused || showGarage || showTutorial || photoMode || showStory, handling, quality, muted, garage, timeOfDay, weather, photoMode, photoCamera, showGarage };
+  settingsRef.current = { loadAttempt, paused: modelStatus !== 'ready' || paused || showGarage || showTutorial || photoMode || showStory, handling, quality, muted, garage, timeOfDay, weather, photoMode, photoCamera, showGarage, autoDrive, tilt, sensitivity, hold: menuOpen || showMissions || showAchievements };
 
   useEffect(() => { try { window.localStorage.setItem('portfolio-drive-garage-v3', JSON.stringify({ version: 3, ...garage })); } catch { /* Keep settings for this visit. */ } }, [garage]);
   useEffect(() => { try { window.localStorage.setItem('portfolio-drive-story-v1', JSON.stringify(storyVisited)); } catch { /* Story remains available for this visit. */ } }, [storyVisited]);
-  useEffect(() => { try { window.localStorage.setItem('portfolio-drive-settings-v1', JSON.stringify({ version: 1, handling, quality, timeOfDay, weather })); } catch { /* Settings remain available for this visit. */ } }, [handling, quality, timeOfDay, weather]);
+  useEffect(() => { try { window.localStorage.setItem('portfolio-drive-settings-v1', JSON.stringify({ version: 1, handling, quality, timeOfDay, weather, autoDrive, tilt: wantsTilt, sensitivity })); } catch { /* Settings remain available for this visit. */ } }, [handling, quality, timeOfDay, weather, autoDrive, wantsTilt, sensitivity]);
+
+  const notify = (message) => {
+    setToast(message);
+    window.setTimeout(() => setToast((current) => (current === message ? '' : current)), 3200);
+  };
+  // Must run directly from a tap: iPhones show their motion permission prompt only then.
+  const startTilt = async () => {
+    const result = await tiltSensor.start();
+    if (result === 'off') return;
+    setTilt(result === 'on');
+    setWantsTilt(result === 'on');
+    if (result === 'on') { setAutoDrive(true); notify('TILT TO STEER · HOLD BRAKE TO SLOW DOWN'); }
+    else notify(result === 'denied' ? 'MOTION ACCESS IS OFF · USING BUTTONS' : 'NO MOTION SENSOR FOUND · USING BUTTONS');
+  };
+  const stopTilt = () => { tiltSensor.stop(); setTilt(false); setWantsTilt(false); setAutoDrive(false); };
+  const closeTutorial = () => {
+    try { window.localStorage.setItem('portfolio-drive-tutorial-v1', 'done'); } catch { /* Continue for this visit. */ }
+    setShowTutorial(false);
+  };
+  useEffect(() => {
+    // Returning visitors keep tilt steering if the browser remembers their permission.
+    // iPhones need a new tap each visit, so there the Tilt drive button stays available instead.
+    let active = true;
+    if (savedSettings.tilt === true) tiltSensor.start().then((result) => { if (active) setTilt(result === 'on'); });
+    return () => { active = false; tiltSensor.stop(); };
+  }, [savedSettings, tiltSensor]);
 
   const toggleSound = async () => {
     if (!audioRef.current) {
@@ -189,39 +242,30 @@ export default function Drive() {
   useEffect(() => {
     const canvas = canvasRef.current;
     let renderer;
-    try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false }); } catch { setWebglError(true); return undefined; }
+    try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' }); } catch { setWebglError(true); return undefined; }
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x10130f);
-    scene.fog = new THREE.Fog(0x10130f, 24, 65);
-    const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 100);
+    scene.fog = new THREE.Fog(0x10130f, 32, 135);
+    const camera = new THREE.PerspectiveCamera(55, 1, 0.3, 400);
     camera.position.set(0, 5.2, 18);
     camera.lookAt(0, 0.7, 3);
     const world = new THREE.Group();
     scene.add(world);
-    const rainGeometry = new THREE.BufferGeometry();
-    const rainPositions = new Float32Array(360 * 3);
-    for (let i = 0; i < rainPositions.length; i += 3) {
-      rainPositions[i] = (Math.random() - 0.5) * 44;
-      rainPositions[i + 1] = Math.random() * 18;
-      rainPositions[i + 2] = (Math.random() - 0.5) * 44;
-    }
-    rainGeometry.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3));
-    const rain = new THREE.Points(rainGeometry, new THREE.PointsMaterial({ color: 0xc8dec6, size: 0.09, transparent: true, opacity: 0.55, depthWrite: false }));
-    rain.visible = false;
-    scene.add(rain);
-    scene.add(new THREE.HemisphereLight(0xe7f6ce, 0x252a20, 2.1));
+    const hemisphere = new THREE.HemisphereLight(0xe7f6ce, 0x252a20, 1);
+    scene.add(hemisphere);
     const sun = new THREE.DirectionalLight(0xd7f59c, 3.3);
     sun.position.set(-8, 15, 8);
     scene.add(sun);
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const car = new THREE.Group();
+    const visuals = createDriveVisuals({ renderer, scene, camera, world, car, sun, hemisphere, reducedMotion });
 
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(12000, 12000), new THREE.MeshStandardMaterial({ color: 0x20261d, roughness: 0.95 }));
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(12000, 12000), visuals.styleGround(new THREE.MeshStandardMaterial({ color: 0x20261d, roughness: 0.95 })));
+    ground.receiveShadow = true;
     ground.rotation.x = -Math.PI / 2;
     ground.position.y = -0.08;
     world.add(ground);
-    const groundGrid = new THREE.GridHelper(12000, 80, 0x3b4435, 0x293128);
-    groundGrid.position.y = -0.065;
-    world.add(groundGrid);
 
     // Reused low-poly terrain patches form gentle hills away from the main road.
     const hillProfile = (x, z) => {
@@ -265,22 +309,26 @@ export default function Drive() {
       }
       return height;
     };
-    const roadMaterial = new THREE.MeshStandardMaterial({ color: 0x30332d, roughness: 0.9 });
+    const roadMaterial = visuals.styleRoad(new THREE.MeshStandardMaterial({ color: 0x30332f, roughness: 0.9 }));
     const road = new THREE.Mesh(new THREE.PlaneGeometry(10, 10000), roadMaterial);
     road.rotation.x = -Math.PI / 2;
     road.position.y = -0.035;
+    road.receiveShadow = true;
     world.add(road);
     const crossRoad = new THREE.Mesh(new THREE.PlaneGeometry(10000, 10), roadMaterial);
     crossRoad.rotation.x = -Math.PI / 2;
     crossRoad.position.y = -0.012;
+    crossRoad.receiveShadow = true;
     world.add(crossRoad);
-    const sidewalkMaterial = new THREE.MeshStandardMaterial({ color: 0x41483a, roughness: 1 });
+    const sidewalkMaterial = new THREE.MeshStandardMaterial({ color: 0x4c5348, roughness: 1 });
+    const edgeMaterial = visuals.styleEdge(new THREE.MeshBasicMaterial({ color: 0x858f70 }));
     for (const side of [-1, 1]) {
       const sidewalk = new THREE.Mesh(new THREE.PlaneGeometry(3, 10000), sidewalkMaterial);
       sidewalk.rotation.x = -Math.PI / 2;
       sidewalk.position.set(side * 6.5, -0.025, 0);
+      sidewalk.receiveShadow = true;
       world.add(sidewalk);
-      const edge = new THREE.Mesh(new THREE.PlaneGeometry(0.13, 10000), new THREE.MeshBasicMaterial({ color: 0x858f70 }));
+      const edge = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 10000), edgeMaterial);
       edge.rotation.x = -Math.PI / 2;
       edge.position.set(side * 5, -0.015, 0);
       world.add(edge);
@@ -300,7 +348,6 @@ export default function Drive() {
       laneMarks.push(sideDash);
     }
 
-    const car = new THREE.Group();
     const body = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.42, 2.05), new THREE.MeshStandardMaterial({ color: 0xc6f36a, metalness: 0.28, roughness: 0.3 }));
     body.position.y = 0.55;
     car.add(body);
@@ -362,7 +409,7 @@ export default function Drive() {
       car.add(lamp);
       carLights.push(lamp);
     }
-    const headlights = new THREE.SpotLight(0xe8ffd0, 0, 18, Math.PI / 6, 0.6, 1.5);
+    const headlights = new THREE.SpotLight(0xf0ffdf, 0, 30, Math.PI / 6.5, 0.7, 1.35);
     headlights.position.set(0, 0.8, -0.85);
     headlights.target.position.set(0, 0, -8);
     car.add(headlights, headlights.target);
@@ -453,7 +500,7 @@ export default function Drive() {
     car.add(bike);
     const arcadeBody = new THREE.Group();
     for (const part of [...car.children]) {
-      if (part !== headlights && part !== headlights.target) arcadeBody.add(part);
+      if (part !== headlights && part !== headlights.target && !part.userData.fx) arcadeBody.add(part);
     }
     car.add(arcadeBody);
     const vehicleDisplay = createVehicleDisplay(car, renderer, setModelLoad);
@@ -471,7 +518,7 @@ export default function Drive() {
     world.add(car);
 
     // Show the actual selected vehicle without buildings blocking the garage camera.
-    car.traverse((part) => part.layers.enable(1));
+    car.traverse((part) => { if (!part.userData.fx) part.layers.enable(1); });
     const displayStand = new THREE.Mesh(
       new THREE.CylinderGeometry(2.05, 2.12, 0.12, 48),
       new THREE.MeshStandardMaterial({ color: 0x424b3f, roughness: 0.8 }),
@@ -488,15 +535,34 @@ export default function Drive() {
     const traffic = [];
     const trafficBodyGeometry = new THREE.BoxGeometry(1.25, 0.45, 2.1);
     const trafficCabinGeometry = new THREE.BoxGeometry(0.9, 0.45, 0.9);
-    const trafficBodyMaterial = new THREE.MeshStandardMaterial({ color: 0x788b69, roughness: 0.65 });
+    const trafficBodyMaterials = [0x9fb8c4, 0xc8693f, 0x5f8f74, 0xd9d3bf].map((color) => new THREE.MeshStandardMaterial({ color, roughness: 0.35, metalness: 0.35 }));
+    const trafficLampGeometry = new THREE.BoxGeometry(0.3, 0.1, 0.05);
+    const trafficHeadMaterial = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xfff3cf).multiplyScalar(1.6) });
+    const trafficTailMaterial = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff3524).multiplyScalar(1.5) });
+    const trafficWheelMaterial = new THREE.MeshStandardMaterial({ color: 0x101210, roughness: 0.9 });
+    const trafficWheelGeometry = new THREE.CylinderGeometry(0.24, 0.24, 1.36, 14);
     const trafficGlassMaterial = new THREE.MeshStandardMaterial({ color: 0x202b24, roughness: 0.4 });
     for (let i = 0; i < 4; i += 1) {
       const vehicle = new THREE.Group();
-      const shell = new THREE.Mesh(trafficBodyGeometry, trafficBodyMaterial);
+      const shell = new THREE.Mesh(trafficBodyGeometry, trafficBodyMaterials[i % 4]);
       shell.position.y = 0.55;
       const glass = new THREE.Mesh(trafficCabinGeometry, trafficGlassMaterial);
       glass.position.y = 0.98;
+      shell.castShadow = glass.castShadow = true;
       vehicle.add(shell, glass);
+      for (const z of [-0.62, 0.62]) {
+        const axle = new THREE.Mesh(trafficWheelGeometry, trafficWheelMaterial);
+        axle.rotation.z = Math.PI / 2;
+        axle.position.set(0, 0.24, z);
+        vehicle.add(axle);
+      }
+      for (const x of [-0.42, 0.42]) {
+        const head = new THREE.Mesh(trafficLampGeometry, trafficHeadMaterial);
+        head.position.set(x, 0.6, -1.06);
+        const tail = new THREE.Mesh(trafficLampGeometry, trafficTailMaterial);
+        tail.position.set(x, 0.6, 1.06);
+        vehicle.add(head, tail);
+      }
       const direction = i % 2 ? 1 : -1;
       vehicle.position.set(direction * 2.5, 0, -35 - i * 40);
       vehicle.rotation.y = direction > 0 ? Math.PI : 0;
@@ -519,10 +585,11 @@ export default function Drive() {
     // A fixed starting plaza gives the player a recognizable place to return to.
     const plaza = new THREE.Group();
     const stone = new THREE.MeshStandardMaterial({ color: 0x353c30, roughness: 0.9 });
-    const darkStone = new THREE.MeshStandardMaterial({ color: 0x242b23, roughness: 0.9 });
-    const lime = new THREE.MeshStandardMaterial({ color: 0xc6f36a, emissive: 0x526d24, emissiveIntensity: 0.45 });
+    const darkStone = visuals.styleRoad(new THREE.MeshStandardMaterial({ color: 0x4b5550, roughness: 0.75 }));
+    const lime = new THREE.MeshStandardMaterial({ color: 0xa8d64f, emissive: 0x526d24, emissiveIntensity: 0.6, metalness: 0.35, roughness: 0.3, flatShading: true });
     const plazaBase = new THREE.Mesh(new THREE.CylinderGeometry(13, 14, 0.2, 64), darkStone);
     plazaBase.position.y = -0.06;
+    plazaBase.receiveShadow = true;
     plaza.add(plazaBase);
     const plazaRing = new THREE.Mesh(new THREE.TorusGeometry(12.2, 0.08, 8, 96), lime);
     plazaRing.rotation.x = -Math.PI / 2;
@@ -534,11 +601,13 @@ export default function Drive() {
     monument.add(pedestal);
     const sculpture = new THREE.Mesh(new THREE.IcosahedronGeometry(1.5, 1), lime);
     sculpture.position.y = 2.4;
+    sculpture.castShadow = true;
     monument.add(sculpture);
     monument.position.set(-8, 0, 3);
     plaza.add(monument);
     const welcome = new THREE.Mesh(new THREE.PlaneGeometry(7, 1.75), new THREE.MeshBasicMaterial({ map: makeTextTexture('WELCOME TO MY WORLD'), transparent: true, side: THREE.DoubleSide }));
-    welcome.position.set(0, 3.7, -10);
+    welcome.position.set(0, 7.6, -12);
+    welcome.scale.setScalar(1.5);
     plaza.add(welcome);
     for (let i = 0; i < 12; i += 1) {
       const angle = i / 12 * Math.PI * 2;
@@ -546,6 +615,7 @@ export default function Drive() {
       marker.position.set(Math.cos(angle) * 11.2, 0.18, Math.sin(angle) * 11.2);
       plaza.add(marker);
     }
+    const plazaMarkers = plaza.children.filter((part) => part.geometry?.type === 'BoxGeometry');
     world.add(plaza);
 
     // A small parking area and approach markings make the plaza read as a place.
@@ -676,16 +746,21 @@ export default function Drive() {
       trunk.position.y = 1;
       const canopy = new THREE.Mesh(leafGeometry, leafMaterial);
       canopy.position.y = 2.8;
-      tree.add(trunk, canopy);
+      const crown = new THREE.Mesh(leafGeometry, leafMaterial);
+      crown.position.set(0.35, 3.75, 0.1);
+      crown.scale.setScalar(0.68);
+      trunk.castShadow = canopy.castShadow = crown.castShadow = true;
+      tree.add(trunk, canopy, crown);
+      tree.scale.setScalar(0.85 + (i * 7 % 10) / 18);
       tree.position.set((i % 2 ? -1 : 1) * (14 + (i % 5) * 4), 0, 20 - Math.floor(i / 2) * 14);
       trees.push(tree);
       world.add(tree);
     }
 
     const obstacles = [];
-    const buildingMaterials = [0x343b30, 0x454a3a, 0x29392e, 0x263c35, 0x315044, 0x26372f, 0x42332d, 0x514038, 0x382d29].map((color) => new THREE.MeshStandardMaterial({ color, roughness: 0.8 }));
+    const facadeGlow = [0xe6ff9c, 0x7fe3d0, 0xffbe7a];
+    const buildingMaterials = [0x5d6a58, 0x737a66, 0x4c6152, 0x466a62, 0x57857a, 0x425f58, 0x7a5c50, 0x8f7060, 0x68504a].map((color, index) => visuals.facade(color, facadeGlow[Math.floor(index / 3)], index + 1));
     const windowMaterials = [0xc6f36a, 0x77c6b3, 0xffb878].map((color) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.58 }));
-    const buildingGeometry = new THREE.BoxGeometry(1, 1, 1);
     const windowGeometry = new THREE.BoxGeometry(1, 1, 1);
     const entranceMaterial = new THREE.MeshStandardMaterial({ color: 0x1b241b, roughness: 0.85 });
     const entranceGeometry = new THREE.PlaneGeometry(1, 1);
@@ -697,11 +772,12 @@ export default function Drive() {
       if (Math.abs(x) < 12 || Math.abs(z) < 12) x += x < 0 ? -12 : 12;
       const baseX = x;
       const baseZ = z;
-      const height = 1.5 + Math.random() * 5;
-      const width = 1.5 + Math.random() * 3;
+      const height = 3 + Math.random() ** 1.7 * 13;
+      const width = 2.2 + Math.random() * 3.2;
       const district = Math.floor(Math.abs(cellZ) / 90) % 3;
       const material = buildingMaterials[district * 3 + i % 3];
-      const building = new THREE.Mesh(buildingGeometry, material);
+      const building = new THREE.Mesh(visuals.buildingGeometry(width, height), material);
+      building.castShadow = building.receiveShadow = true;
       building.scale.set(width, height, width);
       if (i % 4 === 0) {
         const entrance = new THREE.Mesh(entranceGeometry, entranceMaterial);
@@ -712,8 +788,10 @@ export default function Drive() {
       building.position.set(x, height / 2 - 0.06, z);
       world.add(building);
       const windows = new THREE.Mesh(windowGeometry, windowMaterials[district]);
-      windows.scale.set(width * 0.72, 0.08, width * 0.72);
-      windows.position.set(x, height * 0.64, z - width / 2 - 0.012);
+      // A glowing roofline on every third building breaks up the skyline.
+      windows.scale.set(width * 1.03, 0.1, width * 1.03);
+      windows.visible = i % 3 === 0;
+      windows.position.set(x, height - 0.12, z);
       world.add(windows);
       obstacles.push({ x, z, baseX, baseZ, width, height, radius: width * 0.55, building, windows });
     }
@@ -739,6 +817,7 @@ export default function Drive() {
       world.add(arm);
       const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), lampGlowMaterial);
       bulb.position.set(x + (x < 0 ? 0.65 : -0.65), 4, z);
+      visuals.addLamp(bulb);
       world.add(bulb);
       streetLamps.push({ pole, arm, bulb, x, z });
     }
@@ -774,6 +853,7 @@ export default function Drive() {
         base.position.y = 0.25;
         const portrait = new THREE.Mesh(new THREE.IcosahedronGeometry(1.3, 1), detailMaterial);
         portrait.position.y = 2;
+        portrait.userData = { spin: 0.6, baseY: 2 };
         landmark.add(base, portrait);
       } else if (stop.id === 'experience') {
         for (let i = 0; i < 4; i += 1) {
@@ -800,6 +880,7 @@ export default function Drive() {
           const block = new THREE.Mesh(new THREE.BoxGeometry(1.05, 1.05, 1.05), i % 2 ? detailMaterial : landmarkMaterial);
           block.position.set((i % 2 - 0.5) * 1.15, 0.55 + Math.floor(i / 2) * 1.12, 0);
           block.rotation.y = i * 0.16;
+          block.userData = { spin: i % 2 ? 0.35 : -0.35, baseY: block.position.y };
           landmark.add(block);
         }
       } else {
@@ -809,7 +890,9 @@ export default function Drive() {
         stripe.position.set(0, 1.6, 0.22);
         landmark.add(envelope, stripe);
       }
+      landmark.children.forEach((part) => { part.castShadow = true; });
       gate.add(landmark);
+      visuals.addBeacon(gate, stop.color, beacon, landmark);
       gate.position.set(stop.x, 0, stop.z);
       world.add(gate);
       return gate;
@@ -822,6 +905,7 @@ export default function Drive() {
     for (let i = 0; i < 12; i += 1) {
       const crate = new THREE.Mesh(crateGeometry, crateMaterial);
       crate.position.set((i % 2 ? 1 : -1) * (3 + (i % 3)), 0.55, -14 - i * 17);
+      crate.castShadow = true;
       world.add(crate);
       crates.push({ mesh: crate, vx: 0, vz: 0, spin: 0 });
     }
@@ -836,7 +920,7 @@ export default function Drive() {
     ramp.add(rampMark);
     ramp.position.set(0, 0, -48);
     world.add(ramp);
-    const pickupMaterial = new THREE.MeshStandardMaterial({ color: 0xe1ff9e, emissive: 0x8bbb43, emissiveIntensity: 1.5, metalness: 0.35, roughness: 0.25 });
+    const pickupMaterial = new THREE.MeshStandardMaterial({ color: 0xe1ff9e, emissive: 0x9fdc3c, emissiveIntensity: 2.2, metalness: 0.35, roughness: 0.25 });
     for (let i = 0; i < 12; i += 1) {
       const pickup = new THREE.Mesh(new THREE.OctahedronGeometry(0.34, 0), pickupMaterial);
       pickup.position.set(i % 2 ? 2.6 : -2.6, 0.65, -3 - i * 5.8);
@@ -869,7 +953,7 @@ export default function Drive() {
 
     const hiddenRelics = [];
     const relicGeometry = new THREE.IcosahedronGeometry(0.7, 0);
-    const relicMaterial = new THREE.MeshStandardMaterial({ color: 0xc6f36a, emissive: 0x779e34, emissiveIntensity: 1.4, metalness: 0.45, roughness: 0.25 });
+    const relicMaterial = new THREE.MeshStandardMaterial({ color: 0xc6f36a, emissive: 0x8fd02e, emissiveIntensity: 2, metalness: 0.45, roughness: 0.25 });
     for (let i = 0; i < 6; i += 1) {
       const mesh = new THREE.Mesh(relicGeometry, relicMaterial);
       mesh.position.set((i % 2 ? -1 : 1) * (18 + (i % 3) * 7), 1.1, -18 - i * 24);
@@ -879,7 +963,6 @@ export default function Drive() {
 
     const keys = new Set();
     const touchKeys = new Set();
-    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const pointer = { down: false, x: 0 };
     let touchSteer = 0;
     let velocity = 0;
@@ -892,6 +975,10 @@ export default function Drive() {
     let jumpSpeed = 0;
     let jumpStart = null;
     let steer = 0;
+    let hillPitch = 0;
+    let backOffTime = 0;
+    let backOffSteer = 1;
+    let idleAngle = 0.5;
     let yaw = 0;
     let crashCooldown = 0;
     let rampCooldown = 0;
@@ -916,7 +1003,7 @@ export default function Drive() {
       window.clearTimeout(toastTimer);
       timers.delete(toastTimer);
       setToast(message);
-      toastTimer = later(() => setToast(''), duration);
+      toastTimer = later(() => setToast((current) => (current === message ? '' : current)), duration);
     };
     const recordProgress = (type, value) => {
       const result = advanceProgress(progressRef.current, type, value);
@@ -930,9 +1017,6 @@ export default function Drive() {
     let appliedGarage = '';
     let appliedTime = '';
     let dayCycleElapsed = 0;
-    const skyColors = { day: 0x71886b, sunset: 0x5d4b3c, night: 0x10130f };
-    const targetSky = new THREE.Color(skyColors.night);
-    let targetSunIntensity = 1.4;
     let targetWindowOpacity = 0.7;
     let frame;
     let visible = true;
@@ -981,13 +1065,13 @@ export default function Drive() {
       setRouteRun({ active: true, index: 0, elapsed: 0, finished: false });
       announce('DRIVE THROUGH THE LIME RINGS IN ORDER');
     };
-    const resetCar = () => { car.position.set(0, 0, 8); yaw = 0; velocity = 0; automaticGear = 1; shiftDip = 0; setTransmission('D1'); steer = 0; jumpHeight = 0; jumpSpeed = 0; jumpStart = null; clearControls(); targetStop = null; setGuidance(null); route = null; checkpoint.visible = false; setRouteRun({ active: false, index: 0, elapsed: 0, finished: false }); };
+    const resetCar = () => { car.position.set(0, 0, 8); yaw = 0; velocity = 0; automaticGear = 1; shiftDip = 0; setTransmission('D1'); steer = 0; jumpHeight = 0; jumpSpeed = 0; jumpStart = null; backOffTime = 0; clearControls(); targetStop = null; setGuidance(null); route = null; checkpoint.visible = false; setRouteRun({ active: false, index: 0, elapsed: 0, finished: false }); };
     const resetProgressObjects = () => { discovered.clear(); nearbyGates.clear(); setUnlocked(0); lastZone = ''; hiddenRelics.forEach((relic) => { relic.found = false; relic.mesh.visible = true; }); };
     const onQualityChange = () => resize();
     const capturePhoto = () => {
       if (!settingsRef.current.photoMode) return;
       try {
-        renderer.render(scene, camera);
+        visuals.render();
         canvas.toBlob((blob) => {
           if (!blob) { announce('COULD NOT CAPTURE PHOTO'); return; }
           const url = URL.createObjectURL(blob);
@@ -1055,10 +1139,9 @@ export default function Drive() {
     const resize = () => {
       const { width, height } = canvas.getBoundingClientRect();
       if (!width || !height) return;
-      renderer.setPixelRatio(settingsRef.current.quality === 'low' ? 1 : Math.min(window.devicePixelRatio || 1, settingsRef.current.quality === 'medium' ? 1.2 : 1.6));
-      renderer.setSize(width, height, false);
+      visuals.resize(width, height, settingsRef.current.quality);
       camera.aspect = width / height;
-      camera.fov = width < 700 ? 68 : 55;
+      visuals.setBaseFov(width < 700 ? 66 : 55);
       camera.updateProjectionMatrix();
     };
     const resizeObserver = new ResizeObserver(resize);
@@ -1078,7 +1161,9 @@ export default function Drive() {
     function animate(now = 0) {
       frame = undefined;
       if (!visible) return;
-      const delta = Math.min((now - previous) / 1000 || 0, 0.04);
+      const rawDelta = (now - previous) / 1000 || 0;
+      const delta = Math.min(rawDelta, 0.04);
+      visuals.watchFrameRate(rawDelta);
       previous = now;
       const chosenGarage = settingsRef.current.garage;
       const garageKey = `${chosenGarage.vehicle}:${chosenGarage.paint}:${chosenGarage.wheels}:${settingsRef.current.loadAttempt}`;
@@ -1086,6 +1171,7 @@ export default function Drive() {
         appliedGarage = garageKey;
         const vehicle = vehicleFor(chosenGarage.vehicle);
         arcadeBody.visible = false;
+        visuals.setVehicle(vehicle);
         vehicleDisplay.select(vehicle, chosenGarage, settingsRef.current.loadAttempt);
         const paint = chosenGarage.paint === 'factory' ? '#c6f36a' : chosenGarage.paint;
         body.material.color.set(paint);
@@ -1114,6 +1200,16 @@ export default function Drive() {
         wheels.forEach((wheel) => { wheel.visible = !isBike; wheel.scale.setScalar(trail ? 1.35 : suv ? 1.2 : 1); });
         carLights.forEach((light) => { light.visible = !isBike; });
       }
+      if (settingsRef.current.timeOfDay === 'auto' && !settingsRef.current.paused) dayCycleElapsed += delta;
+      const selectedTime = settingsRef.current.timeOfDay === 'auto' ? ['day', 'sunset', 'night'][Math.floor(dayCycleElapsed / 45) % 3] : settingsRef.current.timeOfDay;
+      if (selectedTime !== appliedTime) {
+        appliedTime = selectedTime;
+        visuals.setTime(appliedTime);
+        targetWindowOpacity = appliedTime === 'day' ? 0.2 : 0.7;
+        lampGlowMaterial.color.setHex(appliedTime === 'day' ? 0x859878 : 0xe2ffb0);
+        if (appliedTime !== 'day') lampGlowMaterial.color.multiplyScalar(1.7);
+      }
+      if (!settingsRef.current.photoMode) visuals.updateAmbient(delta);
       const inGarage = settingsRef.current.showGarage;
       if (!inGarage && camera.layers.isEnabled(1)) {
         camera.layers.set(0);
@@ -1138,26 +1234,23 @@ export default function Drive() {
           const angle = reducedMotion.matches ? 0.7 : 0.7 + now * 0.0002;
           camera.position.set(car.position.x + Math.sin(angle) * 6, car.position.y + 3.2, car.position.z + Math.cos(angle) * 6);
           camera.lookAt(car.position.x, car.position.y + 0.65, car.position.z);
+        } else {
+          // Circle the car slowly while a welcome or story panel is open.
+          idleAngle += reducedMotion.matches ? 0 : delta * 0.16;
+          desiredCamera.set(car.position.x + Math.sin(yaw + idleAngle) * 7.5, car.position.y + 2.7, car.position.z + Math.cos(yaw + idleAngle) * 7.5);
+          camera.position.lerp(desiredCamera, 1 - Math.exp(-delta * 2.5));
+          // On phones the panel fills the lower half, so aim low to lift the car above it.
+          camera.lookAt(car.position.x, car.position.y + (canvas.clientWidth < 700 && showTutorialRef.current ? -2.2 : 1.3), car.position.z);
         }
-        renderer.render(scene, camera);
+        visuals.render();
         frame = requestAnimationFrame(animate);
         return;
       }
       const weatherMode = settingsRef.current.weather;
-      rain.visible = weatherMode === 'rain' && !reducedMotion.matches;
-      rainGeometry.setDrawRange(0, settingsRef.current.quality === 'low' ? 140 : 360);
-      scene.fog.near = THREE.MathUtils.damp(scene.fog.near, weatherMode === 'fog' ? 10 : 24, 1.2, delta);
-      scene.fog.far = THREE.MathUtils.damp(scene.fog.far, weatherMode === 'fog' ? 38 : 65, 1.2, delta);
-      roadMaterial.roughness = weatherMode === 'rain' ? 0.32 : 0.9;
-      if (rain.visible) {
-        const positions = rainGeometry.attributes.position;
-        for (let i = 0; i < positions.count; i += 1) {
-          const y = positions.getY(i) - delta * 14;
-          positions.setY(i, y < 0 ? y + 18 : y);
-        }
-        positions.needsUpdate = true;
-        rain.position.set(car.position.x, 0, car.position.z);
-      }
+      scene.fog.near = THREE.MathUtils.damp(scene.fog.near, weatherMode === 'fog' ? 6 : 32, 1.2, delta);
+      scene.fog.far = THREE.MathUtils.damp(scene.fog.far, weatherMode === 'fog' ? 48 : weatherMode === 'rain' ? 100 : 135, 1.2, delta);
+      roadMaterial.roughness = THREE.MathUtils.damp(roadMaterial.roughness, weatherMode === 'rain' ? 0.18 : 0.9, 1.2, delta);
+      roadMaterial.metalness = THREE.MathUtils.damp(roadMaterial.metalness, weatherMode === 'rain' ? 0.45 : 0, 1.2, delta);
       if (route) route.elapsed += delta;
       const zone = zoneAt(car.position.z);
       if (zone.id !== lastZone) {
@@ -1166,20 +1259,7 @@ export default function Drive() {
         if (!progressRef.current.zones.includes(zone.id)) announce(`${zone.name.toUpperCase()} · ${zone.description}`, 3000);
         recordProgress('zones', zone.id);
       }
-      if (settingsRef.current.timeOfDay === 'auto') dayCycleElapsed += delta;
-      const selectedTime = settingsRef.current.timeOfDay === 'auto' ? ['day', 'sunset', 'night'][Math.floor(dayCycleElapsed / 45) % 3] : settingsRef.current.timeOfDay;
-      if (selectedTime !== appliedTime) {
-        appliedTime = selectedTime;
-        targetSky.setHex(skyColors[appliedTime]);
-        targetSunIntensity = appliedTime === 'day' ? 4 : appliedTime === 'sunset' ? 2.5 : 1.4;
-        targetWindowOpacity = appliedTime === 'day' ? 0.2 : 0.7;
-        sun.color.setHex(appliedTime === 'sunset' ? 0xffc98c : 0xd7f59c);
-        lampGlowMaterial.color.setHex(appliedTime === 'day' ? 0x859878 : 0xd8ff9a);
-      }
-      scene.background.lerp(targetSky, 1 - Math.exp(-delta * 0.8));
-      scene.fog.color.copy(scene.background);
-      sun.intensity = THREE.MathUtils.damp(sun.intensity, targetSunIntensity, 0.8, delta);
-      headlights.intensity = THREE.MathUtils.damp(headlights.intensity, appliedTime === 'night' && settingsRef.current.quality !== 'low' ? 18 : 0, 0.8, delta);
+      headlights.intensity = THREE.MathUtils.damp(headlights.intensity, appliedTime === 'night' && settingsRef.current.quality !== 'low' ? 60 : 0, 0.8, delta);
       windowMaterials.forEach((material) => { material.opacity = THREE.MathUtils.damp(material.opacity, targetWindowOpacity, 0.8, delta); });
       if (challengeRef.current.active) {
         challengeRef.current.elapsed += delta;
@@ -1192,15 +1272,26 @@ export default function Drive() {
           setToast(`TIME UP! ${game.score} CRYSTALS`);
         }
       }
-      const accelerating = keys.has('w') || keys.has('arrowup') || touchKeys.has('arrowup');
+      const auto = settingsRef.current.autoDrive;
+      const pressingGo = keys.has('w') || keys.has('arrowup') || touchKeys.has('arrowup');
+      const pressingBack = keys.has('s') || keys.has('arrowdown') || touchKeys.has('arrowdown');
+      const pressingBrake = keys.has(' ') || touchKeys.has(' ');
+      // Auto drive waits while a destination card or menu is open, and backs away after a crash.
+      const waiting = auto && !pressingGo && !pressingBack && Boolean(settingsRef.current.hold || activeStopRef.current);
+      backOffTime = auto && !waiting && !pressingGo ? Math.max(0, backOffTime - delta) : 0;
+      const backingOff = backOffTime > 0;
+      const accelerating = pressingGo || (auto && !waiting && !backingOff && !pressingBack && !pressingBrake);
       if (!progressRef.current.speed && Math.abs(velocity) * 9 >= 90) recordProgress('speed', true);
-      const reversing = keys.has('s') || keys.has('arrowdown') || touchKeys.has('arrowdown');
-      const braking = keys.has(' ') || touchKeys.has(' ');
+      const reversing = pressingBack || backingOff;
+      const braking = pressingBrake || waiting;
       const left = keys.has('a') || keys.has('arrowleft') || touchKeys.has('arrowleft');
       const right = keys.has('d') || keys.has('arrowright') || touchKeys.has('arrowright');
       const boosting = keys.has('shift') || touchKeys.has('shift');
-      const mobileCreep = touchKeys.has('arrowleft') !== touchKeys.has('arrowright');
-      const direction = pointer.down ? touchSteer : Number(right) - Number(left);
+      const mobileCreep = !auto && touchKeys.has('arrowleft') !== touchKeys.has('arrowright');
+      const tilting = settingsRef.current.tilt;
+      const pressed = Number(right) - Number(left);
+      const wanted = tilting ? THREE.MathUtils.clamp(tiltSensor.steer(settingsRef.current.sensitivity) + pressed, -1, 1) : pointer.down ? touchSteer : pressed;
+      const direction = backingOff && Math.abs(wanted) < 0.3 ? backOffSteer : wanted;
       const signalRedPhase = Math.floor(now / 8000) % 2 === 0;
       signal.position.z = -30 + Math.round((car.position.z + 30) / 300) * 300;
       signalRed.material.color.setHex(signalRedPhase ? 0xef7562 : 0x492821);
@@ -1215,7 +1306,7 @@ export default function Drive() {
         const isSupercar = currentVehicle.type === 'supercar';
         const shiftPoints = isSupercar ? supercarShiftPoints : regularShiftPoints;
         const topSpeed = currentVehicle.speed;
-        const targetVelocity = braking ? 0 : accelerating ? topSpeed * (settingsRef.current.handling === 'relaxed' ? 0.75 : 1) * (boosting ? 1.35 : 1) : reversing ? -3.5 : mobileCreep && Math.abs(velocity) < 2 ? 1.8 : 0;
+        const targetVelocity = braking ? 0 : accelerating ? topSpeed * (settingsRef.current.handling === 'relaxed' ? 0.75 : 1) * (boosting ? 1.35 : auto && !pressingGo ? 0.85 - Math.abs(steer) * 0.25 : 1) : reversing ? -3.5 : mobileCreep && Math.abs(velocity) < 2 ? 1.8 : 0;
         const response = braking ? 12 : accelerating ? (isSupercar ? 0.45 : Math.max(0.7, 1.7 - (automaticGear - 1) * 0.16)) : reversing ? 1.6 : 0.8;
         velocity = THREE.MathUtils.damp(velocity, targetVelocity, response, delta);
       const oldGear = automaticGear;
@@ -1228,7 +1319,8 @@ export default function Drive() {
       const onDistrictRoad = districtLandmarks.some(({ mesh }, index) => Math.abs(car.position.x - (mesh.position.x + (index % 2 ? -7 : 7))) < 8 && Math.abs(car.position.z - (mesh.position.z + 12)) < 3);
       const offRoad = Math.abs(car.position.x) > 4.35 && Math.abs(car.position.z) > 4.35 && !onDistrictRoad;
       if (offRoad) velocity = THREE.MathUtils.clamp(velocity, -3.5, currentVehicle.offroad);
-      steer = THREE.MathUtils.damp(steer, direction, 5, delta);
+      steer = THREE.MathUtils.damp(steer, direction, tilting ? 9 : 5, delta);
+      steerRef.current?.style.setProperty('--steer', steer.toFixed(3));
       if (!progressRef.current.drift) {
         fastTurnTime = velocity > 4 && Math.abs(steer) > 0.6 && jumpHeight === 0 ? fastTurnTime + delta : 0;
         if (fastTurnTime >= 4) recordProgress('drift', true);
@@ -1262,14 +1354,16 @@ export default function Drive() {
       }
       ground.position.x = Math.round(car.position.x / 150) * 150;
       ground.position.z = Math.round(car.position.z / 150) * 150;
-      groundGrid.position.x = ground.position.x;
-      groundGrid.position.z = ground.position.z;
       road.position.z = Math.round(car.position.z / 1000) * 1000;
       crossRoad.position.x = Math.round(car.position.x / 1000) * 1000;
-      car.rotation.y = -yaw;
+      const motion = visuals.updateDriving(delta, {
+        velocity, steer, yaw, height: terrainHeight, airborne: jumpHeight > 0, boosting: accelerating && boosting, braking: braking || (reversing && velocity > 0.5), offRoad, topSpeed, weather: weatherMode,
+      });
+      car.rotation.y = -yaw - motion.slip;
       car.rotation.z = -steer * Math.min(Math.abs(velocity) / 12, 1) * (['bike', 'adventure'].includes(currentVehicle.type) ? 0.24 : 0.055);
       const uphillHeight = terrainHeightAt(car.position.x + Math.sin(yaw), car.position.z - Math.cos(yaw));
-      car.rotation.x = THREE.MathUtils.damp(car.rotation.x, Math.atan(uphillHeight - terrainHeight), 6, delta);
+      hillPitch = THREE.MathUtils.damp(hillPitch, Math.atan(uphillHeight - terrainHeight), 6, delta);
+      car.rotation.x = hillPitch + motion.pitch + (jumpHeight > 0 ? THREE.MathUtils.clamp(jumpSpeed * 0.022, -0.14, 0.18) : 0);
       tailMaterial.color.setHex(braking || (reversing && velocity > 0.5) ? 0xff3922 : 0x9a392c);
       boostGlow.visible = accelerating && boosting && !reducedMotion.matches;
       boostGlow.scale.y = 0.8 + Math.abs(velocity) * 0.05;
@@ -1307,6 +1401,7 @@ export default function Drive() {
         const point = route.points[route.index];
         if (Math.hypot(car.position.x - point.x, car.position.z - point.z) < 3) {
           route.index += 1;
+          visuals.burst('big', car.position);
           playPickup();
           if (route.index === route.points.length) {
             setRouteRun({ active: false, index: 5, elapsed: route.elapsed, finished: true });
@@ -1357,7 +1452,7 @@ export default function Drive() {
           item.position.x += (dx / (distance || 1)) * 0.3;
           item.position.z += (dz / (distance || 1)) * 0.3;
           velocity *= 0.85;
-          if (crashCooldown <= 0) { playImpact(); crashCooldown = 0.3; }
+          if (crashCooldown <= 0) { playImpact(); crashCooldown = 0.3; visuals.burst('crash', item.position); }
         }
       });
       obstacles.forEach((item) => {
@@ -1367,10 +1462,17 @@ export default function Drive() {
         if (hit && (!wasInside || !movingOut)) {
           car.position.copy(previousPosition);
           velocity = 0;
+          if (auto) {
+            // Reverse with the wheel turned so the nose swings away from the building.
+            const side = (item.x - car.position.x) * Math.cos(yaw) + (item.z - car.position.z) * Math.sin(yaw);
+            backOffSteer = side > 0 ? 1 : -1;
+            backOffTime = backingOff ? 0 : 1.25;
+          }
           if (crashCooldown <= 0) {
             crashCooldown = 0.7;
             playImpact();
-            announce('BONK! Reverse to move away.', 1500);
+            visuals.burst('crash', car.position);
+            announce(auto ? 'BONK! Backing up.' : 'BONK! Reverse to move away.', 1500);
           }
         }
       });
@@ -1385,8 +1487,21 @@ export default function Drive() {
         tree.position.z += Math.round((car.position.z - tree.position.z) / 280) * 280;
         tree.position.x += Math.round((car.position.x - tree.position.x) / 280) * 280;
         tree.position.y = terrainHeightAt(tree.position.x, tree.position.z);
+        if (!reducedMotion.matches) {
+          tree.rotation.z = Math.sin(now * 0.0011 + tree.position.x) * 0.028;
+          tree.rotation.x = Math.cos(now * 0.0009 + tree.position.z) * 0.022;
+        }
       });
-      if (!reducedMotion.matches) sculpture.rotation.y += delta * 0.35;
+      if (!reducedMotion.matches) {
+        sculpture.rotation.y += delta * 0.35;
+        sculpture.position.y = 2.5 + Math.sin(now * 0.0013) * 0.18;
+        plazaMarkers.forEach((marker, index) => {
+          marker.position.y = 0.3 + Math.max(0, Math.sin(now * 0.002 - index * 0.52)) * 0.6;
+          marker.rotation.y += delta;
+        });
+        checkpointRing.rotation.z += delta * 1.2;
+        checkpointRing.scale.setScalar(1 + Math.sin(now * 0.005) * 0.05);
+      }
       laneMarks.forEach((mark, index) => {
         if (index % 2 === 0) mark.position.z = Math.round(car.position.z / 5) * 5 + (index / 2 - 10) * 5;
         else mark.position.x = Math.round(car.position.x / 5) * 5 + (Math.floor(index / 2) - 10) * 5;
@@ -1404,6 +1519,7 @@ export default function Drive() {
         if (nearby && !nearbyGates.has(index)) {
           nearbyGates.add(index);
           discovered.add(index);
+          visuals.burst('big', gate.position, stops[index].color);
           setUnlocked(discovered.size);
           openStop(stops[index].id);
           announce(`${stops[index].label} DISCOVERED`, 2200);
@@ -1425,6 +1541,7 @@ export default function Drive() {
           pickup.mesh.position.y = reducedMotion.matches ? 0.65 : 0.65 + Math.sin(now * 0.003 + pickup.mesh.position.z) * 0.12;
           if (Math.hypot(car.position.x - pickup.mesh.position.x, car.position.z - pickup.mesh.position.z) < 1.1) {
           pickup.found = true;
+          visuals.burst('pickup', pickup.mesh.position);
           pickup.mesh.visible = false;
           const resetAt = car.position.z - 70 - Math.random() * 100;
           pickup.mesh.position.set(car.position.x + (Math.random() - 0.5) * 8, 0.65, resetAt);
@@ -1441,6 +1558,7 @@ export default function Drive() {
         if (!reducedMotion.matches) relic.mesh.rotation.y += delta * 0.6;
         if (Math.hypot(car.position.x - relic.mesh.position.x, car.position.z - relic.mesh.position.z) < 1.7) {
           relic.found = true;
+          visuals.burst('big', relic.mesh.position);
           relic.mesh.visible = false;
           setCollected((count) => count + 3);
           playPickup();
@@ -1460,7 +1578,7 @@ export default function Drive() {
         item.z += lapZ;
         const baseHeight = terrainHeightAt(item.x, item.z);
         item.building.position.set(item.x, baseHeight + item.height / 2 - 0.06, item.z);
-        item.windows.position.set(item.x, baseHeight + item.height * 0.64, item.z - item.width / 2 - 0.012);
+        item.windows.position.set(item.x, baseHeight + item.height - 0.12, item.z);
       });
       headquartersInRange = false;
       districtLandmarks.forEach(({ mesh, baseZ, id }) => {
@@ -1469,13 +1587,14 @@ export default function Drive() {
       });
       const mobileView = window.innerWidth < 700;
       const lookAhead = (mobileView ? 2.5 : 3.5) + Math.min(Math.abs(velocity) * 0.25, 3);
-      const followDistance = mobileView ? 7 : 10;
+      const followDistance = mobileView ? 7 : 8.4;
       const travelDirection = velocity < -0.5 ? -1 : 1;
       cameraTarget.set(car.position.x + Math.sin(yaw) * lookAhead * travelDirection, terrainHeight + 0.7 + jumpHeight * 0.3, car.position.z - Math.cos(yaw) * lookAhead * travelDirection);
-      desiredCamera.set(car.position.x - Math.sin(yaw) * followDistance * travelDirection, terrainHeight + (mobileView ? 3.8 : 5.2) + jumpHeight * 0.35, car.position.z + Math.cos(yaw) * followDistance * travelDirection);
+      desiredCamera.set(car.position.x - Math.sin(yaw) * followDistance * travelDirection, terrainHeight + (mobileView ? 3.5 : 4) + jumpHeight * 0.35, car.position.z + Math.cos(yaw) * followDistance * travelDirection);
       camera.position.lerp(desiredCamera, 1 - Math.exp(-delta * (reducedMotion.matches ? 1.8 : 3.5)));
       camera.lookAt(cameraTarget);
-      renderer.render(scene, camera);
+      visuals.finishCamera();
+      visuals.render();
       if (engineRef.current && audioRef.current) {
         const gearStart = automaticGear === 1 ? 0 : shiftPoints[automaticGear - 2];
         const gearEnd = automaticGear === 5 ? (isSupercar ? 54 : 14) : shiftPoints[automaticGear - 1];
@@ -1526,6 +1645,7 @@ export default function Drive() {
       canvas.removeEventListener('pointercancel', pointerup);
       timers.forEach((timer) => window.clearTimeout(timer));
       vehicleDisplay.dispose();
+      visuals.dispose();
       scene.traverse((object) => {
         object.geometry?.dispose();
         if (Array.isArray(object.material)) object.material.forEach((material) => { material.map?.dispose(); material.dispose(); });
@@ -1545,14 +1665,25 @@ export default function Drive() {
     { title: 'Contact', text: `Get in touch with ${profile.name}.` },
   ];
   const openStoryStep = (index) => { setStoryStep(index); setStoryVisited((visited) => visited.includes(index) ? visited : [...visited, index]); };
-  const touchControl = (key) => ({
+  const touchControl = (key, pad) => ({
+    'data-pad': pad,
     onPointerDown: (event) => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); window.dispatchEvent(new CustomEvent('drive-touch-control', { detail: { key, pressed: true } })); },
     onPointerUp: () => window.dispatchEvent(new CustomEvent('drive-touch-control', { detail: { key, pressed: false } })),
     onPointerCancel: () => window.dispatchEvent(new CustomEvent('drive-touch-control', { detail: { key, pressed: false } })),
     onLostPointerCapture: () => window.dispatchEvent(new CustomEvent('drive-touch-control', { detail: { key, pressed: false } })),
   });
-  return <main className={`drive-page${photoMode ? ' is-photo-mode' : ''}${menuOpen ? ' is-menu-open' : ''}${showGarage ? ' is-garage-open' : ''}`}>
-    {showTutorial && !webglError && <section className="drive-world-panel drive-tutorial" aria-label="Driving controls"><small>WELCOME TO THE WORLD</small><h2>Ready to explore?</h2><p>Drive with <strong>WASD or arrow keys</strong>. Hold Space to brake, Shift to boost, and press J to jump.</p><p>Choose a destination for directions, press Enter near it to open it, and press Escape to close panels. Explore freely and collect crystals.</p><p>On a phone, use the buttons on screen. Open the garage to change your vehicle.</p><button className="drive-garage-done" onClick={() => { try { window.localStorage.setItem('portfolio-drive-tutorial-v1', 'done'); } catch { /* Continue for this visit. */ } setShowTutorial(false); }}>START DRIVING</button></section>}
+  return <main className={`drive-page${photoMode ? ' is-photo-mode' : ''}${menuOpen ? ' is-menu-open' : ''}${showGarage ? ' is-garage-open' : ''}${autoDrive ? ' is-auto' : ''}${tilt ? ' is-tilt' : ''}`}>
+    {showTutorial && !webglError && <section className="drive-world-panel drive-tutorial" aria-label="Driving controls"><small>WELCOME TO THE WORLD</small><h2>Ready to explore?</h2>{touchDevice ? <>
+      <p><strong>Tilt your phone to steer</strong>, like turning a wheel. The car drives by itself. It works upright or sideways.</p>
+      <p>Hold BRAKE to slow down and BOOST to go faster. The car stops when you reach a destination and drives on when you close the card.</p>
+      <button className="drive-garage-done" onClick={() => { closeTutorial(); startTilt(); }}>TILT TO STEER</button>
+      <button className="drive-secondary" onClick={() => { closeTutorial(); stopTilt(); }}>USE BUTTONS INSTEAD</button>
+    </> : <>
+      <p>Drive with <strong>WASD or arrow keys</strong>. Hold Space to brake, Shift to boost, and press J to jump.</p>
+      <p>Choose a destination for directions, press Enter near it to open it, and press Escape to close panels. Explore freely and collect crystals.</p>
+      <p>Prefer to only steer? Turn on Auto drive in the menu. Open the garage to change your vehicle.</p>
+      <button className="drive-garage-done" onClick={closeTutorial}>START DRIVING</button>
+    </>}</section>}
     {webglError && <div className="drive-error"><h1>3D mode is unavailable</h1><p>Your browser could not start WebGL. You can still use the regular portfolio.</p><a href="/">Back to portfolio</a></div>}
     <canvas ref={canvasRef} className="drive-canvas" aria-label="Three dimensional portfolio driving playground. Use arrow keys or WASD to drive." />
     <a className="drive-back" href="/">IM<span>.</span> <small>BACK TO PORTFOLIO</small></a>
@@ -1571,7 +1702,11 @@ export default function Drive() {
       {stop.id === 'about' && <p><a href={profile.github} target="_blank" rel="noreferrer">GitHub ↗</a> · <a href={profile.linkedin} target="_blank" rel="noreferrer">LinkedIn ↗</a> · <a href={profile.leetcode} target="_blank" rel="noreferrer">LeetCode ↗</a></p>}
     </section>}
     <div className="drive-controls"><strong>DRIVE</strong><span>W A S D</span><span>↑ ← ↓ →</span><span>SPACE BRAKE</span><span>SHIFT BOOST · J JUMP</span><i>Collect the glowing crystals</i><a href={profile.resume} target="_blank" rel="noreferrer">RESUME ↗</a></div>
-    <div className="drive-speed"><strong>{speed}</strong><span>KM/H</span><span className="drive-transmission" aria-label={`Automatic transmission ${transmission}`}>{transmission}</span></div>
+    <div className={`drive-rush${speed > 95 ? ' is-active' : ''}`} aria-hidden="true" />
+    <div className="drive-speed">
+      <svg viewBox="0 0 120 120" aria-hidden="true"><path className="dial-track" pathLength="100" d="M25 95a49.500 49.500 0 1 1 70 0" /><path className="dial-value" pathLength="100" style={{ strokeDashoffset: 100 - Math.min(speed / 200, 1) * 100 }} d="M25 95a49.500 49.500 0 1 1 70 0" /></svg>
+      <div><strong>{speed}</strong><span>KM/H</span></div><span className="drive-transmission" aria-label={`Automatic transmission ${transmission}`}>{transmission}</span>
+    </div>
     <div className={`drive-challenge${challenge.active ? ' is-running' : ''}`}><button onClick={() => window.dispatchEvent(new Event('drive-challenge'))}>{challenge.active ? 'RESTART RUN' : '60-SECOND CRYSTAL RUN'}</button><span aria-live="polite">{challenge.active ? `${60 - challenge.seconds}s · ${challenge.score} collected` : challenge.finished ? `Run: ${challenge.score} · Best: ${challenge.best}` : `Best: ${challenge.best} crystals`}</span><button onClick={() => setShowAchievements((value) => !value)} aria-expanded={showAchievements}>ACHIEVEMENTS</button></div>
     <div className={`drive-route${routeRun.active ? ' is-running' : ''}`}><button onClick={() => window.dispatchEvent(new Event('drive-route'))}>{routeRun.active ? 'RESTART ROUTE' : 'START CHECKPOINT ROUTE'}</button><span>{routeRun.active ? `GATE ${routeRun.index + 1} / 5 · ${routeRun.elapsed.toFixed(1)}s` : routeRun.finished ? `COMPLETE · ${routeRun.elapsed.toFixed(1)}s · +5 CRYSTALS` : '5 GATES · +5 CRYSTALS'}{routeBest !== null ? ` · BEST ${routeBest.toFixed(1)}s` : ''}</span></div>
     <div className="drive-world-menu" id="drive-menu-actions"><button onClick={() => setShowMissions((value) => !value)} aria-expanded={showMissions}>MISSIONS</button><button onClick={() => setShowGarage(true)}>GARAGE</button><button onClick={() => { setShowStory(true); openStoryStep(0); }}>JOURNEY</button><button onClick={() => setPhotoMode(true)}>PHOTO</button></div>
@@ -1584,17 +1719,22 @@ export default function Drive() {
       <div className="drive-toast" role="status">{modelStatus === 'loading' ? 'Loading your vehicle...' :
         <button onClick={() => setShowGarage(true)}>Vehicle could not load. Open garage</button>}</div>}
     {showAchievements && <section className="drive-achievements" aria-label="Achievements"><button onClick={() => setShowAchievements(false)} aria-label="Close achievements">×</button><h2>Milestones</h2><p>{collected >= 1 ? '✓' : '○'} First crystal <small>Collect a crystal</small></p><p>{collected >= 10 ? '✓' : '○'} Crystal hunter <small>Collect 10 crystals this visit</small></p><p>{unlocked >= stops.length ? '✓' : '○'} Explorer <small>Visit all {stops.length} destinations</small></p><p>{challenge.best >= 5 ? '✓' : '○'} Fast collector <small>Collect 5 crystals in one run</small></p><p>{stuntBest >= 2 ? '✓' : '○'} Air time <small>Best jump: {stuntBest.toFixed(1)} m</small></p><small>Run and jump bests are saved in this browser. Visit achievements reset when the page reloads.</small></section>}
-    <div className="drive-settings"><label>HANDLING <select value={handling} onChange={(event) => setHandling(event.target.value)}><option value="arcade">Arcade</option><option value="relaxed">Relaxed</option></select></label><label>QUALITY <select value={quality} onChange={(event) => { setQuality(event.target.value); requestAnimationFrame(() => window.dispatchEvent(new Event('drive-quality-change'))); }}><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label><label>TIME <select value={timeOfDay} onChange={(event) => setTimeOfDay(event.target.value)}><option value="day">Day</option><option value="sunset">Sunset</option><option value="night">Night</option><option value="auto">Cycle</option></select></label><label>WEATHER <select value={weather} onChange={(event) => setWeather(event.target.value)}><option value="clear">Clear</option><option value="rain">Rain</option><option value="fog">Fog</option></select></label><button onClick={() => setPaused((value) => !value)}>{paused ? 'RESUME' : 'PAUSE'}</button><button onClick={() => window.dispatchEvent(new CustomEvent('drive-reset'))}>RESET CAR</button><button onClick={() => setShowTutorial(true)}>CONTROLS</button><button onClick={toggleSound}>{muted ? 'ENABLE SOUND' : 'MUTE SOUND'}</button></div>
+    <div className="drive-settings"><label>AUTO DRIVE <select value={autoDrive ? 'on' : 'off'} onChange={(event) => setAutoDrive(event.target.value === 'on')}><option value="on">On</option><option value="off">Off</option></select></label>
+      {touchDevice && <label>STEERING <select value={tilt ? 'tilt' : 'buttons'} onChange={(event) => { if (event.target.value === 'tilt') startTilt(); else { tiltSensor.stop(); setTilt(false); setWantsTilt(false); } }}><option value="tilt">Tilt</option><option value="buttons">Buttons</option></select></label>}
+      {tilt && <label>TILT FEEL <select value={sensitivity} onChange={(event) => setSensitivity(event.target.value)}><option value="soft">Soft</option><option value="normal">Normal</option><option value="sharp">Sharp</option></select></label>}
+      <label>HANDLING <select value={handling} onChange={(event) => setHandling(event.target.value)}><option value="arcade">Arcade</option><option value="relaxed">Relaxed</option></select></label><label>QUALITY <select value={quality} onChange={(event) => { setQuality(event.target.value); requestAnimationFrame(() => window.dispatchEvent(new Event('drive-quality-change'))); }}><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label><label>TIME <select value={timeOfDay} onChange={(event) => setTimeOfDay(event.target.value)}><option value="day">Day</option><option value="sunset">Sunset</option><option value="night">Night</option><option value="auto">Cycle</option></select></label><label>WEATHER <select value={weather} onChange={(event) => setWeather(event.target.value)}><option value="clear">Clear</option><option value="rain">Rain</option><option value="fog">Fog</option></select></label><button onClick={() => setPaused((value) => !value)}>{paused ? 'RESUME' : 'PAUSE'}</button><button onClick={() => window.dispatchEvent(new CustomEvent('drive-reset'))}>RESET CAR</button><button onClick={() => setShowTutorial(true)}>CONTROLS</button><button onClick={toggleSound}>{muted ? 'ENABLE SOUND' : 'MUTE SOUND'}</button></div>
     {toast && <div className="drive-toast" role="status">{toast}</div>}
     {speedZoneMessage && <div className="drive-speed-zone" role="status">{speedZoneMessage}</div>}
-    <div className="drive-touch" aria-label="Touch driving controls">
-      <button aria-label="Steer left" {...touchControl('ArrowLeft')}>LEFT</button>
-      <button aria-label="Accelerate" {...touchControl('ArrowUp')}>GO</button>
-      <button aria-label="Steer right" {...touchControl('ArrowRight')}>RIGHT</button>
-      <button aria-label="Reverse" {...touchControl('ArrowDown')}>BACK</button>
-      <button aria-label="Brake" {...touchControl(' ')}>BRAKE</button>
-      <button aria-label="Boost" {...touchControl('Shift')}>BOOST</button>
-      <button aria-label="Jump" {...touchControl('j')}>JUMP</button>
+    {touchDevice && <button className="drive-tilt-toggle" aria-pressed={tilt} onClick={tilt ? stopTilt : startTilt}><i aria-hidden="true" />{tilt ? 'TILT ON' : 'TILT DRIVE'}</button>}
+    {tilt && <button className="drive-steer" ref={steerRef} onClick={() => { tiltSensor.center(); notify('STEERING CENTERED'); }} aria-label="Use the current phone position as straight ahead"><span aria-hidden="true"><i /></span>TAP TO CENTER</button>}
+    <div className="drive-touch" ref={touchPadRef} aria-label="Touch driving controls">
+      <button aria-label="Steer left" {...touchControl('ArrowLeft', 'left')}>LEFT</button>
+      <button aria-label="Accelerate" {...touchControl('ArrowUp', 'go')}>GO</button>
+      <button aria-label="Steer right" {...touchControl('ArrowRight', 'right')}>RIGHT</button>
+      <button aria-label="Reverse" {...touchControl('ArrowDown', 'back')}>BACK</button>
+      <button aria-label="Brake" {...touchControl(' ', 'brake')}>BRAKE</button>
+      <button aria-label="Boost" {...touchControl('Shift', 'boost')}>BOOST</button>
+      <button aria-label="Jump" {...touchControl('j', 'jump')}>JUMP</button>
     </div>
     <nav className="drive-destinations" aria-label="Choose a destination for driving directions">{stops.map((item) => <button key={item.id} aria-pressed={guidance?.label === item.label} onClick={() => { const event = new CustomEvent('drive-destination', { detail: item }); window.dispatchEvent(event); }}>{item.label}</button>)}</nav>
   </main>;
